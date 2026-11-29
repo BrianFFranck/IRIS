@@ -7,13 +7,14 @@ with many core edges and small fragments. Two ways of showing the model fewer ti
   B  what kind of tiles: interior tiles only, i.e. tiles whose 8 neighbouring positions all hold
      tissue tiles too (drops core edges and small fragments); a slide with fewer than 20 interior
      tiles keeps all its tiles
+  C  (added 2026-11-29) only small fragments left out: groups of fewer than 20 touching tiles
 Also grades from all tiles again, as a check: it must match scripts/14_grade_external.py.
 No retraining; the same PANDA-trained fold models as the main PAR test.
 
 Usage:
   python scripts/16_par_tile_test.py data/external/par/grundium/original \
       runs_kaggle/trainhibou/runs/20261122-1942_abmil --out runs/par/tiles
-Writes all.csv, random500.csv, interior.csv (same columns as 14_grade_external.py), then judge with
+Writes all.csv, random500.csv, interior.csv, cores.csv (same columns as 14_grade_external.py), then judge with
   python scripts/15_external_vs_pathologists.py runs/par/original.csv runs/par/tiles/random500.csv \
       runs/par/tiles/interior.csv --names all random500 interior
 """
@@ -26,7 +27,7 @@ import pandas as pd
 import torch
 
 from iris.config import TrainConfig
-from iris.data.tiling import TARGET_MPP, interior_tiles
+from iris.data.tiling import TARGET_MPP, core_tiles, interior_tiles
 
 N_RANDOM, DRAWS, MIN_INTERIOR = 500, 10, 20
 TILE_UM = 256 * TARGET_MPP          # 128 um of tissue per tile, as in PANDA at 20x
@@ -57,7 +58,7 @@ def main():
     files = sorted(args.features.glob("*.pt"))
     models = grade_external.load_models(args.run_dir, 768, cfg)
     rng = np.random.default_rng(0)
-    out = {"all": [], "random500": [], "interior": []}
+    out = {"all": [], "random500": [], "interior": [], "cores": []}
     few_interior = 0
     for i, f in enumerate(files):
         bag = torch.load(f, weights_only=True)
@@ -75,6 +76,10 @@ def main():
             few_interior += 1
             keep[:] = True
         out["interior"].append(row(f.stem, int(keep.sum()), ensemble(models, x[torch.from_numpy(keep)])))
+        keep = core_tiles(coords, TILE_UM / float(bag["mpp"]), MIN_INTERIOR)     # 2026-11-29: fragments only
+        if keep.sum() < MIN_INTERIOR:
+            keep[:] = True
+        out["cores"].append(row(f.stem, int(keep.sum()), ensemble(models, x[torch.from_numpy(keep)])))
         if (i + 1) % 50 == 0:
             print(f"{i + 1}/{len(files)} slides", flush=True)
 

@@ -132,3 +132,18 @@ def interior_tiles(coords: np.ndarray, step: float) -> np.ndarray:
         for dy in (-1, 0, 1):
             full &= grid[g[:, 0] + 1 + dx, g[:, 1] + 1 + dy]
     return full
+
+
+def core_tiles(coords: np.ndarray, step: float, min_group: int = 20) -> np.ndarray:
+    """True for tiles in groups of at least `min_group` touching tiles (whole cores, edges included).
+
+    Groups are 8-neighbour connected tiles on the tile grid; smaller groups are fragments
+    (experiments.md, 2026-11-29: a gentler alternative to interior_tiles).
+    """
+    from scipy import ndimage
+    g = np.rint((coords - coords.min(0)) / step).astype(int)
+    grid = np.zeros(g.max(0) + 1, bool)
+    grid[g[:, 0], g[:, 1]] = True
+    labels, _ = ndimage.label(grid, structure=np.ones((3, 3)))
+    tile_label = labels[g[:, 0], g[:, 1]]
+    return np.bincount(tile_label)[tile_label] >= min_group

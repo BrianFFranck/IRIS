@@ -13,6 +13,7 @@ val_preds.json exactly (checked here).
 Usage:
   python scripts/17_interior_panda.py FEATURES_DIR RUN_DIR --splits data/splits.csv --out runs/interior_panda
   then: python scripts/12_compare_runs.py runs/interior_panda/all runs/interior_panda/interior --names all interior
+  --keep cores: leave out only small fragments (groups of fewer than 20 touching tiles) instead
 """
 import argparse
 import json
@@ -23,7 +24,7 @@ import pandas as pd
 import torch
 
 from iris.config import TrainConfig
-from iris.data.tiling import interior_tiles
+from iris.data.tiling import core_tiles, interior_tiles
 from iris.models import MODELS
 
 STEP = 256            # PANDA 20x tiles: 256 px at level 0, so the grid spacing is 256 level-0 pixels
@@ -37,7 +38,10 @@ def main():
     ap.add_argument("run_dir", type=Path)
     ap.add_argument("--splits", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--keep", choices=["interior", "cores"], default="interior",
+                    help="interior: tiles with all 8 neighbours; cores: all tiles except groups of fewer than 20 (fragments)")
     args = ap.parse_args()
+    pick = {"interior": lambda c: interior_tiles(c, STEP), "cores": lambda c: core_tiles(c, STEP, MIN_INTERIOR)}[args.keep]
 
     cfg = TrainConfig()
     df = pd.read_csv(args.splits)
@@ -47,14 +51,14 @@ def main():
         m.load_state_dict(torch.load(args.run_dir / f"fold{k}" / "best.pt", map_location="cpu"))
         m.eval()
         done = []
-        res = {"all": {"y_true": [], "y_pred": []}, "interior": {"y_true": [], "y_pred": []}}
+        res = {"all": {"y_true": [], "y_pred": []}, args.keep: {"y_true": [], "y_pred": []}}
         for r in df[df.fold == k].itertuples():
             f = args.features / f"{r.image_id}.pt"
             if not f.exists():                 # no features (the empty slide, or not on this computer)
                 continue
             bag = torch.load(f, weights_only=True)
             x, coords = bag["features"].float(), bag["coords"].numpy()
-            keep = interior_tiles(coords, STEP)
+            keep = pick(coords)
             total += 1
             done.append(r.image_id)
             kept.append(keep.mean())
@@ -62,7 +66,7 @@ def main():
                 fallback += 1
                 keep[:] = True
             with torch.no_grad():
-                for name, xx in (("all", x), ("interior", x[torch.from_numpy(keep)])):
+                for name, xx in (("all", x), (args.keep, x[torch.from_numpy(keep)])):
                     res[name]["y_true"].append(int(r.isup_grade))
                     res[name]["y_pred"].append(int(m(xx)["logits"].argmax(-1)))
         for name, p in res.items():
@@ -76,8 +80,8 @@ def main():
         same = sum(ref_pred[i] == p for i, p in zip(done, res["all"]["y_pred"]))
         print(f"fold {k}: {len(done)} slides graded; all tiles reproduce the training run on {same}"
               f"{'' if len(done) == len(ids) else f' (only {len(done)} of {len(ids)} slides have features here)'}", flush=True)
-    print(f"interior tiles kept: median {np.median(kept):.0%} of a slide's tiles; "
-          f"{fallback} of {total} slides had fewer than {MIN_INTERIOR} interior tiles and kept all")
+    print(f"{args.keep} tiles kept: median {np.median(kept):.0%} of a slide's tiles; "
+          f"{fallback} of {total} slides had fewer than {MIN_INTERIOR} such tiles and kept all")
 
 
 if __name__ == "__main__":
