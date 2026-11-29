@@ -37,6 +37,16 @@ tile covers about 128 × 128 µm). A tile was kept if at least 25% of it was tis
 coordinates were stored; pixels were read on the fly. An earlier configuration at about 5×
 (level 1) was used for initial experiments.
 
+**Small fragments left out at grading.** Before a slide is graded, tiles belonging to small
+tissue fragments are left out: tiles are grouped by 8-neighbour connectivity on the tile grid,
+and groups of fewer than 20 tiles (about 0.3 mm² of tissue) are dropped; whole cores keep all
+their tiles, edges included. A slide left with fewer than 20 tiles keeps all of them. The models
+were trained on all tiles; the rule applies only when grading. It was introduced after the first
+external test (section 9) and fixed before any data that confirm it were seen; the threshold of
+20 tiles was chosen from tile counts alone, before any grade was computed, and no other value
+was tried. On development slides, fragments are rare (1.0% of a slide's tiles on average and a
+median of two tile groups per slide, in the 2,997 slides checked).
+
 ## 3. Tile features
 
 Each tile was encoded by a frozen encoder; no encoder was fine-tuned.
@@ -91,7 +101,7 @@ The ranges were chosen from the measured difference between the centres (150 sli
 the median Karolinska slide has 1.15 times the haematoxylin and 2.0 times the eosin of the
 median Radboud slide). Recoloured tile features were extracted once; during training each slide
 was read with its original or its recoloured features with probability 0.5. Validation and test
-slides always kept their original colours. [Results TBD.]
+slides always kept their original colours.
 
 ## 6. Generalisation across centres (experiment C)
 
@@ -102,7 +112,7 @@ prediction from the model trained on the other centre, both on the same slides o
 The two centres share no patients, so the cross-centre test has no patient leakage. Predictions
 were pooled over folds; the drop is QWK(cross) − QWK(within) on the same slides, with a paired
 bootstrap 95% CI. This design was repeated with ResNet-50 and Hibou-B features, with per-centre
-rescaling, with stain normalisation, with both, and with stain augmentation [TBD].
+rescaling, with stain normalisation, with both, and with stain augmentation.
 
 ## 7. Patient leakage check
 
@@ -148,8 +158,27 @@ level: tiles covering the same 128 µm as a PANDA tile (target 0.5 µm/px; 511 p
 On PANDA slides this procedure gives tile counts within 5% of the original tiling.
 
 **Grading.** External slides were graded by the five PANDA fold models as an ensemble (softmax
-probabilities averaged, most likely grade taken). External data were never used for training,
-model selection or any setting. Slides were downloaded, processed and deleted one at a time.
+probabilities averaged, most likely grade taken). External data were never used for training or
+model selection. Slides were downloaded, processed and deleted one at a time; each download was
+checked against the file size announced by the server. Of the 339 PAR slides, 334 were graded in
+the first analysis: five downloads were truncated before this check existed. [Regrade TBD.]
+
+**Reference and success criterion (PAR).** Iris was compared with each pathologist separately;
+the agreement between pathologists 1 and 2 (QWK 0.81) served as the human benchmark. The
+pre-specified criterion was QWK of at least 0.81 against each of pathologists 1 and 2, and fewer
+than 10% of the slides both call benign graded ISUP 3 or higher. Three models were compared on
+the same slides: the original-colour model on original features, the stain-normalised model on
+Macenko features, and the stain-augmented model on original features.
+
+**Analysis of over-grading.** After the first PAR analysis, the same models graded the same
+slides from subsets of their tiles, with no retraining: (A) 500 random tiles (10 draws,
+probabilities averaged; slides with 500 tiles or fewer kept all); (B) interior tiles only (all 8
+neighbouring grid positions also hold tissue tiles); (C) small fragments left out (section 2).
+Each subset was also applied to all PANDA development slides, graded out-of-fold, to check that
+it does not harm the development results (pre-specified: in each centre the whole 95% CI of the
+QWK change above −0.03 and at most 20 fewer GG2 slides detected). Because PAR informed the choice
+of subset, PAR results with the adopted rule (C) are exploratory; confirmation requires data not
+used in the choice (PBGG and the locked test set).
 
 ## 10. Statistics
 
@@ -161,6 +190,9 @@ model selection or any setting. Slides were downloaded, processed and deleted on
 - **Paired counts:** exact McNemar test (binomial test on the slides where two models disagree).
 - **Decision rules:** before every experiment, a decision rule and a prediction were written
   down and committed (`experiments.md`); results are reported against them, including failures.
+- **Run-to-run variation:** the main model was retrained with a second training seed (all else
+  equal); its change in GG2 slides detected (3 at Radboud, 13 at Karolinska) sets the scale
+  for "no more than 20" in the no-harm criteria.
 - Software: Python, PyTorch, OpenSlide, scikit-learn, scikit-image, Hugging Face transformers.
 
 ## 11. Notes for the final version (to resolve, not for the paper as written)
@@ -172,9 +204,18 @@ model selection or any setting. Slides were downloaded, processed and deleted on
   a fixed number of epochs / an inner validation split). Decide before unlocking the test set.
   Measured 2026-11-26: best-epoch vs last-epoch validation QWK differ by 0.003 to 0.007 (Hibou-B
   0.884 vs 0.877), so the bias is small and the comparisons hold.
-- **One training seed per experiment.** The seed check (2026-11-26) will show how much results
-  move between identical trainings. [TBD]
+- **One training seed per experiment.** Measured 2026-11-29: a second seed changes QWK by at
+  most 0.001 and GG2 detection by 3 (Radboud) and 13 (Karolinska) slides, but about 50 GG2
+  slides switch each way, so single-slide answers near the GG1/GG2 boundary are not stable
+  across retraining. Comparisons use totals over many slides.
 - **Patients.** Similarity is only a stand-in for patient identity.
-- **Two centres in development.** External validation (PAR, PBGG) addresses this. [TBD]
+- **Two centres in development.** PAR showed that this matters (Iris fails the pre-specified
+  external criterion). The fragment rule was chosen with PAR in view; confirm it on PBGG [TBD]
+  and on the locked test set before reporting it as validated.
+- **Trained on all tiles, graded without fragments.** On PANDA this mismatch changes nothing
+  measurable (no GG2 slide changed its answer); retraining without fragments is an option if a
+  reviewer asks.
+- **Five PAR slides missing** from the first analysis (truncated downloads); regrade them with
+  the frozen rule and report all 339. [TBD]
 - Citations still to add: PANDA, Hibou-B, ResNet, Ilse 2018, CLAM, Macenko, Ruifrok–Johnston,
   Tellez, PAR, PBGG (Tolkach 2023), the Radboud mask paper.
