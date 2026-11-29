@@ -40,11 +40,24 @@ from iris.features import FEAT_DIMS, build_extractor
 DOWNLOAD_TRIES = 5
 
 
+def file_name(src: str) -> str:
+    """Last part of a path or URL, without a query (Zenodo links end in ?download=1)."""
+    return src.split("?", 1)[0].rstrip("/").split("/")[-1]
+
+
+def slide_name(fname: str) -> str:
+    """c001a_grundium.svs -> c001a_grundium; 1_057.ome.tiff -> 1_057."""
+    for ext in (".ome.tiff", ".ome.tif"):
+        if fname.lower().endswith(ext):
+            return fname[: -len(ext)]
+    return fname.rsplit(".", 1)[0]
+
+
 def fetch(src: str, tmp: Path) -> tuple[Path, bool]:
     """Local path of a slide; URLs are downloaded to tmp first. Returns (path, downloaded)."""
     if "://" not in src:
         return Path(src), False
-    dest = tmp / src.rstrip("/").split("/")[-1]
+    dest = tmp / file_name(src)
     for attempt in range(DOWNLOAD_TRIES):
         try:
             with urllib.request.urlopen(src, timeout=120) as r, open(dest, "wb") as f:
@@ -82,7 +95,7 @@ def main():
     outs = {st: (args.out if len(args.stain) == 1 else args.out / ("original" if st == "none" else st)) for st in args.stain}
     for o in outs.values():
         o.mkdir(parents=True, exist_ok=True)
-    name_of = lambda src: src.rstrip("/").split("/")[-1].rsplit(".", 1)[0]
+    name_of = lambda src: slide_name(file_name(src))
     todo = [s for s in sources if not all((o / f"{name_of(s)}.pt").exists() for o in outs.values())]
     print(f"{len(sources)} slides listed, {len(sources) - len(todo)} already done, {len(todo)} to do", flush=True)
     model, tf = build_extractor(args.device, args.encoder)

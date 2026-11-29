@@ -15,6 +15,9 @@ dependencies = [
     "pillow",
     "matplotlib",
     "tqdm",
+    "tifffile",          # OME-TIFF slides (PBGG), which OpenSlide cannot open
+    "imagecodecs",       # JPEG 2000 tiles inside them
+    "zarr",              # read one region without decoding the whole image
 ]
 
 [project.optional-dependencies]

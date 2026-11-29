@@ -1,0 +1,5 @@
+https://ftp.ebi.ac.uk/biostudies/fire/S-BIAD/323/S-BIAD2323/Files/bia_prostate_wsi/component_A_grundium_svs/c050a_grundium.svs
+https://ftp.ebi.ac.uk/biostudies/fire/S-BIAD/323/S-BIAD2323/Files/bia_prostate_wsi/component_A_grundium_svs/c052a_grundium.svs
+https://ftp.ebi.ac.uk/biostudies/fire/S-BIAD/323/S-BIAD2323/Files/bia_prostate_wsi/component_A_grundium_svs/c071a_grundium.svs
+https://ftp.ebi.ac.uk/biostudies/fire/S-BIAD/323/S-BIAD2323/Files/bia_prostate_wsi/component_A_grundium_svs/c072b_grundium.svs
+https://ftp.ebi.ac.uk/biostudies/fire/S-BIAD/323/S-BIAD2323/Files/bia_prostate_wsi/component_A_grundium_svs/c181a_grundium.svs

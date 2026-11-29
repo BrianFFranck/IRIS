@@ -13,8 +13,56 @@ from iris.config import TileConfig
 from iris.data.tissue import tissue_mask
 
 
-def open_slide(path: Path) -> openslide.OpenSlide:
+def open_slide(path: Path):
+    """An OpenSlide slide, or for OME-TIFF files (e.g. PBGG), an OmeTiffSlide that behaves like one."""
+    if str(path).lower().endswith((".ome.tif", ".ome.tiff")):
+        return OmeTiffSlide(path)
     return openslide.OpenSlide(str(path))
+
+
+class OmeTiffSlide:
+    """The part of OpenSlide's interface that Iris uses, for pyramidal OME-TIFF files.
+
+    OpenSlide cannot open OME-TIFF (PBGG, Tolkach et al. 2023, is stored this way), so this reads
+    it with tifffile + zarr: only the tiles a region needs are decoded. Provides level_dimensions,
+    level_downsamples, properties (microns per pixel) and read_region; areas outside the image
+    are white, like empty glass.
+    """
+
+    def __init__(self, path):
+        import re
+        import tifffile
+        import zarr
+        self._tif = tifffile.TiffFile(str(path))
+        series = self._tif.series[0]
+        assert series.axes == "YXS" and series.dtype == np.uint8, f"unexpected image layout {series.axes} {series.dtype}"
+        group = zarr.open(self._tif.series[0].aszarr(), mode="r")
+        self._levels = [group[str(i)] for i in range(len(series.levels))]
+        self.level_dimensions = tuple((a.shape[1], a.shape[0]) for a in self._levels)
+        W0 = self.level_dimensions[0][0]
+        self.level_downsamples = tuple(W0 / w for w, _ in self.level_dimensions)
+        self.level_count = len(self._levels)
+        ome = self._tif.ome_metadata or ""
+        mpp = re.findall(r'PhysicalSizeX="([^"]+)"', ome)
+        unit = re.findall(r'PhysicalSizeXUnit="([^"]+)"', ome)
+        assert not unit or unit[0] in ("µm", "um", "\u00b5m"), f"unexpected unit {unit[0]}"
+        self.properties = {openslide.PROPERTY_NAME_MPP_X: mpp[0]} if mpp else {}
+
+    def read_region(self, location, level, size) -> Image.Image:
+        """Like OpenSlide: location in level-0 pixels, size in pixels of `level`."""
+        a = self._levels[level]
+        d = self.level_downsamples[level]
+        x, y = int(location[0] / d), int(location[1] / d)
+        w, h = size
+        out = np.full((h, w, 3), 255, np.uint8)
+        x0, y0 = max(x, 0), max(y, 0)
+        x1, y1 = min(x + w, a.shape[1]), min(y + h, a.shape[0])
+        if x1 > x0 and y1 > y0:
+            out[y0 - y: y1 - y, x0 - x: x1 - x] = a[y0:y1, x0:x1]
+        return Image.fromarray(out)
+
+    def close(self):
+        self._tif.close()
 
 
 def thumbnail(slide: openslide.OpenSlide, level: int) -> np.ndarray:

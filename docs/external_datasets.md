@@ -8,7 +8,7 @@ centre**, under a licence that allows research publication. Searched 2026-11-26.
 |---|---|---|---|---|
 | **PAR** ([Scientific Data 2026](https://www.nature.com/articles/s41597-026-07798-9)) | Erbil, Iraq | 339 biopsy slides, 185 patients, each scanned on 3 scanners (Grundium, Hamamatsu, Leica) = 1,017 WSIs | Gleason + ISUP from 3 pathologists, independent | open, CC BY 4.0, [BioImage Archive S-BIAD2323](https://www.ebi.ac.uk/biostudies/BioImages/studies/S-BIAD2323) |
 | **SICAPv2** | Valencia, Spain | 155 biopsies, 95 patients | slide Gleason score + patch grades | open ([Mendeley Data](https://data.mendeley.com/datasets/9xxm58dvs3/2)); licence to check |
-| **PBGG-1/2** ([Tolkach 2023](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10427608/)) | international | 50 biopsy cores | 10 pathologists | images open ([part 1](https://zenodo.org/record/8102833), [part 2](https://zenodo.org/record/8102929)); grades by email request; CC BY-NC-SA |
+| **PBGG-1/2** ([Tolkach 2023](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10427608/)) | Germany, two institutions (UKK, WNS) | 2 × 50 biopsy cores, 10 per grade group 1–5 in each | 10 and 11 pathologists | images open ([part 1](https://zenodo.org/record/8102833), [part 2](https://zenodo.org/record/8102929)); grades by email request; CC BY-NC-SA |
 | **SPROB20** | Sweden | 2,611 biopsies, 460 cases | Gleason/ISUP from clinical work | controlled access, data sharing agreement ([AIDA](https://datahub.aida.scilifelab.se/10.23698/aida/sprob20)) |
 | **AGGC 2022** | Singapore | 53 biopsies + 144 prostatectomies | Gleason, pixel annotations | registration; CC BY-NC-SA ([site](https://aggc22.grand-challenge.org)) |
 | **Tan Tock Seng** | Singapore | 59 biopsies + 40 prostatectomies | Gleason score | open ([Zenodo](https://zenodo.org/record/7152243)) |
@@ -84,3 +84,14 @@ benign check, a confusion table and the paired change between models, then print
 for the rule in `experiments.md`. Tested on made-up grades: a "model" that copies pathologist 1
 gets QWK 1.000 against pathologist 1 and 0.812 against pathologist 2, the published agreement
 between the two.
+
+## PBGG readiness check (2026-11-29)
+
+Images checked before the grades arrive (no grades needed): `kaggle/pbgg/urls.txt` lists all 100
+images (PBGG-1 33.6 GB, PBGG-2 45.4 GB; Zenodo serves about 5 MB/s and announces file sizes, so
+the download check works). The files are pyramidal OME-TIFF (4 levels, 4× apart, 512-pixel JPEG
+2000 tiles, 0.2305 µm/px), which **OpenSlide cannot open**; `iris/data/tiling.py` now reads them
+with tifffile + zarr through `OmeTiffSlide` (same interface). Tested on `1_057` (179 MB): 376
+tissue tiles read at 555 px and shrunk to 256 (128 µm, matching PANDA 20×), tiles look like
+normal H&E, and `scripts/13_external_features.py` runs end to end (original and Macenko).
+No benign cores in PBGG: it tests grades 1 to 5, not the benign over-grading seen on PAR.

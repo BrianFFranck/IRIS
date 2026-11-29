@@ -148,8 +148,11 @@ biopsy slides from 185 patients (Erbil, Iraq), each scanned on three scanners; s
 Gleason and ISUP grades from three pathologists graded independently (pathologist 1: 339 slides,
 pathologist 2: 337, pathologist 3: 59). We used the Grundium scans (0.2506 µm/px, 40×).
 
-**PBGG** [ref Tolkach 2023; CC BY-NC-SA 4.0]: 50 biopsy cores, 10 per grade group 1 to 5, each
-graded by 10 pathologists (Hamamatsu S360, 0.2305 µm/px). [Grades requested; TBD.]
+**PBGG** [ref Tolkach 2023; CC BY-NC-SA 4.0]: two sets of 50 biopsy cores from two institutions
+(PBGG-1, UKK; PBGG-2, WNS), each with 10 cores per grade group 1 to 5 (majority vote), graded by
+10 and 11 pathologists; Hamamatsu S360, 0.2305 µm/px, stored as pyramidal OME-TIFF with JPEG 2000
+tiles. OpenSlide cannot read this format, so these slides are read with tifffile and zarr through
+an adapter with the same interface (`iris/data/tiling.py`, `OmeTiffSlide`). [Grades requested; TBD.]
 
 **Matching the magnification.** External slides were tiled by physical size rather than pyramid
 level: tiles covering the same 128 µm as a PANDA tile (target 0.5 µm/px; 511 pixels on a
