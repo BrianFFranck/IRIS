@@ -163,8 +163,10 @@ On PANDA slides this procedure gives tile counts within 5% of the original tilin
 **Grading.** External slides were graded by the five PANDA fold models as an ensemble (softmax
 probabilities averaged, most likely grade taken). External data were never used for training or
 model selection. Slides were downloaded, processed and deleted one at a time; each download was
-checked against the file size announced by the server. Of the 339 PAR slides, 334 were graded in
-the first analysis: five downloads were truncated before this check existed. [Regrade TBD.]
+checked against the file size announced by the server. Five PAR downloads were truncated in a first
+run, before this check existed; they were downloaded again and their features computed on a laptop
+CPU instead of a GPU (on a control slide, the features of the two agreed up to float16 rounding and
+gave the same grade), so all 339 PAR slides were graded.
 
 **Reference and success criterion (PAR).** Iris was compared with each pathologist separately;
 the agreement between pathologists 1 and 2 (QWK 0.81) served as the human benchmark. The
@@ -218,7 +220,5 @@ used in the choice (PBGG and the locked test set).
 - **Trained on all tiles, graded without fragments.** On PANDA this mismatch changes nothing
   measurable (no GG2 slide changed its answer); retraining without fragments is an option if a
   reviewer asks.
-- **Five PAR slides missing** from the first analysis (truncated downloads); regrade them with
-  the frozen rule and report all 339. [TBD]
 - Citations still to add: PANDA, Hibou-B, ResNet, Ilse 2018, CLAM, Macenko, Ruifrok–Johnston,
   Tellez, PAR, PBGG (Tolkach 2023), the Radboud mask paper.
