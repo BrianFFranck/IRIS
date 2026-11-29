@@ -22,6 +22,7 @@ Usage:
   --hours 11         start no new slide after 11 h (Kaggle stops sessions at 12 h)
 """
 import argparse
+import http.client
 import shutil
 import tempfile
 import time
@@ -36,19 +37,27 @@ from iris.data import stain
 from iris.data.tiling import MicronTiler, open_slide
 from iris.features import FEAT_DIMS, build_extractor
 
+DOWNLOAD_TRIES = 5
+
 
 def fetch(src: str, tmp: Path) -> tuple[Path, bool]:
     """Local path of a slide; URLs are downloaded to tmp first. Returns (path, downloaded)."""
     if "://" not in src:
         return Path(src), False
     dest = tmp / src.rstrip("/").split("/")[-1]
-    for attempt in range(3):
+    for attempt in range(DOWNLOAD_TRIES):
         try:
             with urllib.request.urlopen(src, timeout=120) as r, open(dest, "wb") as f:
+                expected = int(r.headers.get("Content-Length") or 0)
                 shutil.copyfileobj(r, f, length=1 << 22)
+            # a connection closed early is NOT an error for urllib: the file just ends short
+            # (5 PAR slides were lost this way on 2026-11-28), so check the size the server announced
+            got = dest.stat().st_size
+            if expected and got != expected:
+                raise OSError(f"download cut short: {got:,} of {expected:,} bytes")
             return dest, True
-        except OSError as e:
-            print(f"  download failed ({e}), retry {attempt + 1}/3", flush=True)
+        except (OSError, http.client.HTTPException) as e:
+            print(f"  download failed ({e}), retry {attempt + 1}/{DOWNLOAD_TRIES}", flush=True)
             time.sleep(10)
     raise RuntimeError(f"could not download {src}")
 
