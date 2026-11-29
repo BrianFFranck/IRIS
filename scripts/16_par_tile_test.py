@@ -26,7 +26,7 @@ import pandas as pd
 import torch
 
 from iris.config import TrainConfig
-from iris.data.tiling import TARGET_MPP
+from iris.data.tiling import TARGET_MPP, interior_tiles
 
 N_RANDOM, DRAWS, MIN_INTERIOR = 500, 10, 20
 TILE_UM = 256 * TARGET_MPP          # 128 um of tissue per tile, as in PANDA at 20x
@@ -34,20 +34,6 @@ TILE_UM = 256 * TARGET_MPP          # 128 um of tissue per tile, as in PANDA at 
 _spec = importlib.util.spec_from_file_location("grade_external", Path(__file__).parent / "14_grade_external.py")
 grade_external = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(grade_external)
-
-
-def interior(coords: np.ndarray, mpp: float) -> np.ndarray:
-    """True for tiles whose 8 neighbouring grid positions all hold tiles."""
-    step = TILE_UM / mpp                                      # tile size in level-0 pixels
-    g = np.rint((coords - coords.min(0)) / step).astype(int)  # grid position of each tile
-    assert len({tuple(p) for p in g}) == len(g), "two tiles on the same grid position"
-    grid = np.zeros(g.max(0) + 3, bool)
-    grid[g[:, 0] + 1, g[:, 1] + 1] = True
-    full = np.ones(len(g), bool)
-    for dx in (-1, 0, 1):
-        for dy in (-1, 0, 1):
-            full &= grid[g[:, 0] + 1 + dx, g[:, 1] + 1 + dy]
-    return full
 
 
 def ensemble(models, x):
@@ -84,7 +70,7 @@ def main():
             pa = torch.stack([ensemble(models, x[torch.from_numpy(rng.choice(n, N_RANDOM, replace=False))])
                               for _ in range(DRAWS)]).mean(0)
         out["random500"].append(row(f.stem, min(n, N_RANDOM), pa))
-        keep = interior(coords, float(bag["mpp"]))
+        keep = interior_tiles(coords, TILE_UM / float(bag["mpp"]))   # tile size in level-0 pixels
         if keep.sum() < MIN_INTERIOR:
             few_interior += 1
             keep[:] = True

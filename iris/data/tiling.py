@@ -115,3 +115,20 @@ class MicronTiler:
         if self.read_px != self.tile_size:
             img = img.resize((self.tile_size, self.tile_size), Image.Resampling.BOX)
         return np.array(img)
+
+
+def interior_tiles(coords: np.ndarray, step: float) -> np.ndarray:
+    """True for tiles whose 8 neighbouring grid positions all hold tiles too (not on a tissue edge).
+
+    coords: level-0 top-left corners of the tiles; step: tile size in level-0 pixels (the grid
+    spacing). Used to leave out core edges and small fragments (experiments.md, 2026-11-29).
+    """
+    g = np.rint((coords - coords.min(0)) / step).astype(int)   # grid position of each tile
+    assert len({tuple(p) for p in g}) == len(g), "two tiles on the same grid position"
+    grid = np.zeros(g.max(0) + 3, bool)
+    grid[g[:, 0] + 1, g[:, 1] + 1] = True
+    full = np.ones(len(g), bool)
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            full &= grid[g[:, 0] + 1 + dx, g[:, 1] + 1 + dy]
+    return full
