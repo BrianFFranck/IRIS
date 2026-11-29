@@ -147,3 +147,18 @@ def core_tiles(coords: np.ndarray, step: float, min_group: int = 20) -> np.ndarr
     labels, _ = ndimage.label(grid, structure=np.ones((3, 3)))
     tile_label = labels[g[:, 0], g[:, 1]]
     return np.bincount(tile_label)[tile_label] >= min_group
+
+
+MIN_GROUP = 20      # frozen 2026-11-29 (experiments.md): do not change without a new decision rule
+
+
+def tiles_to_grade(coords: np.ndarray, step: float) -> np.ndarray:
+    """Iris's tile rule, adopted and frozen on 2026-11-29: which tiles a slide is graded from.
+
+    Tiles in groups of fewer than MIN_GROUP touching tiles (small tissue fragments, about 0.3 mm²
+    at 20x) are left out; whole cores keep all their tiles. A slide left with fewer than MIN_GROUP
+    tiles keeps all of them. On PANDA this changes nothing measurable; on PAR it removed most of
+    the over-grading. step: tile size in level-0 pixels.
+    """
+    keep = core_tiles(coords, step, MIN_GROUP)
+    return keep if keep.sum() >= MIN_GROUP else np.ones(len(coords), bool)

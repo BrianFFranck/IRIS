@@ -7,7 +7,12 @@ training or for choosing anything, so the result is an honest external test.
 Usage:
   python scripts/14_grade_external.py FEATURES_DIR RUN_DIR --out grades.csv
   e.g. data/external/par_grundium runs_kaggle/trainhibou/runs/20261122-1942_abmil
-Output CSV: slide, tiles, ensemble grade, the 6 averaged probabilities, each fold's grade.
+Output CSV: slide, tiles (graded), tiles_total, ensemble grade, the 6 averaged probabilities,
+each fold's grade.
+
+Since 2026-11-29 slides are graded with Iris's frozen tile rule (iris.data.tiling.tiles_to_grade:
+small tissue fragments left out). --all-tiles grades from every tile, as the PAR results of
+2026-11-28 were made (runs/par/original.csv etc.).
 """
 import argparse
 from pathlib import Path
@@ -16,6 +21,7 @@ import pandas as pd
 import torch
 
 from iris.config import TrainConfig
+from iris.data.tiling import TARGET_MPP, tiles_to_grade
 from iris.models import MODELS
 
 
@@ -33,6 +39,7 @@ def main():
     ap.add_argument("features", type=Path)
     ap.add_argument("run_dir", type=Path)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--all-tiles", action="store_true", help="grade from every tile (before 2026-11-29)")
     args = ap.parse_args()
 
     cfg = TrainConfig()
@@ -43,10 +50,14 @@ def main():
     for f in files:
         bag = torch.load(f, weights_only=True)
         x = bag["features"].float()
+        n_total = len(x)
+        if not args.all_tiles:                 # tile size in level-0 pixels: 128 um at the slide's own um/px
+            keep = tiles_to_grade(bag["coords"].numpy(), 256 * TARGET_MPP / float(bag["mpp"]))
+            x = x[torch.from_numpy(keep)]
         with torch.no_grad():
             probs = torch.stack([m(x)["logits"].softmax(-1).squeeze(0) for m in models])   # (folds, 6)
         mean = probs.mean(0)
-        rows.append({"slide": f.stem, "tiles": len(x), "grade": int(mean.argmax()),
+        rows.append({"slide": f.stem, "tiles": len(x), "tiles_total": n_total, "grade": int(mean.argmax()),
                      **{f"p{g}": round(float(mean[g]), 4) for g in range(cfg.n_classes)},
                      **{f"fold{k}": int(p.argmax()) for k, p in enumerate(probs)}})
     res = pd.DataFrame(rows)
