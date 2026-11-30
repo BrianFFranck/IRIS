@@ -1,0 +1,142 @@
+"""Tests for reading external slides: OME-TIFF files (PBGG) and the download size check.
+
+Everything is made inside the test: a tiny OME-TIFF written with tifffile, and a small web server
+on this computer that can cut a download short on purpose. No internet, no real slides.
+Run: pytest tests/test_external_io.py
+"""
+import http.server
+import importlib.util
+import threading
+from pathlib import Path
+
+import numpy as np
+import openslide
+import pytest
+import tifffile
+
+from iris.data.tiling import OmeTiffSlide, open_slide
+
+MPP = 0.2305                                   # PBGG's Hamamatsu S360
+
+
+# ---------------------------------------------------------------- OME-TIFF (PBGG format)
+
+@pytest.fixture(scope="module", params=["none", "jpeg2000"])
+def ome(request, tmp_path_factory):
+    """A 2-level pyramidal OME-TIFF like PBGG's, uncompressed or JPEG 2000 (as PBGG is stored)."""
+    rng = np.random.default_rng(0)
+    base = rng.integers(0, 256, (600, 800, 3), dtype=np.uint8)
+    path = tmp_path_factory.mktemp("ome") / f"fake_{request.param}.ome.tiff"
+    comp = None if request.param == "none" else "jpeg2000"
+    with tifffile.TiffWriter(path, bigtiff=True, ome=True) as tif:
+        tif.write(base, subifds=1, tile=(256, 256), photometric="rgb", compression=comp,
+                  metadata={"axes": "YXS", "PhysicalSizeX": MPP, "PhysicalSizeXUnit": "µm",
+                            "PhysicalSizeY": MPP, "PhysicalSizeYUnit": "µm"})
+        tif.write(base[::2, ::2], subfiletype=1, tile=(256, 256), photometric="rgb", compression=comp)
+    # what the file holds after compression, read directly with tifffile
+    levels = [tifffile.imread(path, series=0, level=k) for k in range(2)]
+    return path, levels
+
+
+def test_open_slide_picks_the_ome_reader(ome):
+    path, _ = ome
+    assert isinstance(open_slide(path), OmeTiffSlide)
+
+
+def test_ome_size_levels_and_microns(ome):
+    s = OmeTiffSlide(ome[0])
+    assert s.level_count == 2
+    assert s.level_dimensions == ((800, 600), (400, 300))          # (width, height), like OpenSlide
+    assert s.level_downsamples == pytest.approx((1.0, 2.0))
+    assert float(s.properties[openslide.PROPERTY_NAME_MPP_X]) == pytest.approx(MPP)
+
+
+@pytest.mark.parametrize("level", [0, 1])
+def test_ome_read_region_gives_the_right_pixels(ome, level):
+    path, levels = ome
+    s = OmeTiffSlide(path)
+    d = int(s.level_downsamples[level])
+    x0, y0, w, h = 300, 100, 120, 90                               # location in LEVEL-0 pixels, size in level pixels
+    got = np.array(s.read_region((x0, y0), level, (w, h)))
+    want = levels[level][y0 // d: y0 // d + h, x0 // d: x0 // d + w]
+    assert got.shape == (h, w, 3)
+    assert (got == want).all()
+
+
+def test_ome_outside_the_image_is_white(ome):
+    path, levels = ome
+    s = OmeTiffSlide(path)
+    got = np.array(s.read_region((750, 560), 0, (100, 100)))        # sticks out past the right and bottom edges
+    assert (got[:40, :50] == levels[0][560:600, 750:800]).all(), "the part inside the image is the image"
+    assert (got[40:, :] == 255).all() and (got[:, 50:] == 255).all(), "the part outside is white, like empty glass"
+
+
+# ---------------------------------------------------------------- download size check (scripts/13)
+
+_spec = importlib.util.spec_from_file_location(
+    "external_features", Path(__file__).parents[1] / "scripts" / "13_external_features.py")
+ext = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(ext)
+
+FILE = bytes(range(256)) * 4000                 # 1,024,000 bytes: the "slide"
+
+
+@pytest.fixture
+def server():
+    """A web server on this computer. state["cut"] = how many of the next downloads end early."""
+    state = {"cut": 0, "requests": 0}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            state["requests"] += 1
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(FILE)))    # always announces the full size
+            self.end_headers()
+            if state["cut"] > 0:
+                state["cut"] -= 1
+                self.wfile.write(FILE[:300_000])                  # ...then hangs up early
+                self.close_connection = True
+            else:
+                self.wfile.write(FILE)
+
+        def log_message(self, *a):
+            pass
+
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{httpd.server_address[1]}/slides/c050a_grundium.svs?download=1", state
+    httpd.shutdown()
+
+
+@pytest.fixture(autouse=True)
+def no_waiting(monkeypatch):
+    monkeypatch.setattr(ext.time, "sleep", lambda s: None)      # skip the 10 s pause between retries
+
+
+def test_full_download_is_accepted(server, tmp_path):
+    url, state = server
+    path, downloaded = ext.fetch(url, tmp_path)
+    assert downloaded and path.name == "c050a_grundium.svs"       # the ?download=1 is not part of the name
+    assert path.read_bytes() == FILE and state["requests"] == 1
+
+
+def test_cut_download_is_retried(server, tmp_path):
+    url, state = server
+    state["cut"] = 2                                              # the first 2 downloads end early
+    path, _ = ext.fetch(url, tmp_path)
+    assert path.read_bytes() == FILE, "the file kept must be the complete one"
+    assert state["requests"] == 3
+
+
+def test_always_cut_download_gives_up(server, tmp_path):
+    url, state = server
+    state["cut"] = 99
+    with pytest.raises(RuntimeError, match="could not download"):
+        ext.fetch(url, tmp_path)
+    assert state["requests"] == ext.DOWNLOAD_TRIES
+
+
+def test_slide_names():
+    assert ext.slide_name(ext.file_name("https://zenodo.org/records/1/files/1_057.ome.tiff?download=1")) == "1_057"
+    assert ext.slide_name(ext.file_name("https://ftp.ebi.ac.uk/x/c001a_grundium.svs")) == "c001a_grundium"
+    assert ext.slide_name("slide.ome.tif") == "slide"
