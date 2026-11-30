@@ -5,6 +5,7 @@ Usage:
   python scripts/04_train.py --model abmil              # Iris v1 (after you finish abmil.py)
   python scripts/04_train.py --model meanmax --folds 0  # just one fold, quick
   python scripts/04_train.py --model abmil --class-weights   # rarer grades cost more
+  python scripts/04_train.py --model abmil --emd-weight 1    # far-off grades cost more (ordinal loss)
 
 A full run (all folds) is written to experiments.md by itself. If it is a new best it is
 also pushed and shown on the GitHub profile card; otherwise it stays local. Quick runs
@@ -45,6 +46,8 @@ def main():
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--class-weights", action="store_true", help="weight the loss so rarer grades cost more")
     ap.add_argument("--boundary-weight", type=float, default=0.0, help="extra loss for probability across the GG1/GG2 boundary, e.g. 3")
+    ap.add_argument("--emd-weight", type=float, default=0.0,
+                    help="extra ordinal loss (squared earth mover's distance): far-off grades cost more, e.g. 1")
     args = ap.parse_args()
 
     cfg = TrainConfig()
@@ -53,6 +56,9 @@ def main():
     if args.boundary_weight:
         cfg.boundary_weight = args.boundary_weight
         args.settings = ", ".join(x for x in [f"boundary-weighted loss (x{args.boundary_weight:g})", args.settings] if x)
+    if args.emd_weight:
+        cfg.emd_weight = args.emd_weight
+        args.settings = ", ".join(x for x in [f"CE + ordinal EMD loss (x{args.emd_weight:g})", args.settings] if x)
     if args.seed is not None:
         assert PATHS.splits.exists(), "--seed changes training only: the frozen splits must already exist"
         cfg.seed = args.seed

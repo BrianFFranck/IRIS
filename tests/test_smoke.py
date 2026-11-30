@@ -16,7 +16,7 @@ from iris.data.tissue import tissue_mask
 from iris.metrics import gg1_vs_gg2, qwk
 from iris.runlog import is_clear_gain, previous_best
 from iris.models import GatedAttentionMIL, MeanMaxPoolMIL
-from iris.train import boundary_penalty, train_fold
+from iris.train import boundary_penalty, emd_loss, train_fold
 
 D = 1024
 
@@ -124,3 +124,25 @@ def test_boundary_penalty_only_at_the_gg1_gg2_boundary():
     assert boundary_penalty(logits, torch.tensor([1])).item() == pytest.approx(0.30)   # true GG1: mass on GG2
     assert boundary_penalty(logits, torch.tensor([4])).item() == 0                     # elsewhere: no penalty
 
+
+
+def sure_of(grade):
+    """Logits of a model that is (almost) certain of one grade."""
+    logits = torch.full((1, 6), -50.0)
+    logits[0, grade] = 50.0
+    return logits
+
+
+def test_emd_loss_costs_more_the_further_off():
+    true0 = torch.tensor([0])
+    assert emd_loss(sure_of(0), true0).item() == pytest.approx(0.0, abs=1e-6)     # perfect: no loss
+    assert emd_loss(sure_of(1), true0).item() == pytest.approx(1.0)               # one grade off
+    assert emd_loss(sure_of(5), true0).item() == pytest.approx(5.0)               # benign called ISUP 5
+    true2 = torch.tensor([2])
+    assert emd_loss(sure_of(1), true2).item() == pytest.approx(emd_loss(sure_of(3), true2).item())   # too low = too high
+
+
+def test_emd_loss_can_train():
+    logits = torch.zeros(1, 6, requires_grad=True)          # unsure: all grades equally likely
+    emd_loss(logits, torch.tensor([4])).backward()
+    assert logits.grad[0, 4] < 0 and logits.grad[0, 0] > 0   # pushes towards grade 4, away from benign

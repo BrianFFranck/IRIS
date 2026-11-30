@@ -7,10 +7,12 @@ this project is about. For each run, per centre and for all slides:
   - GG2 caught: GG2 slides called GG2 (sensitivity for GG2)
   - GG1 called GG2: GG1 slides wrongly called GG2 (over-grading at the boundary)
   - GG2 called GG1: GG2 slides wrongly called GG1 (pattern 4 missed)
+  - far off: slides graded 3 or more grade groups away from the reference grade (e.g. benign
+    called ISUP 3+); added 2026-11-30 for the ordinal loss, the errors PAR showed
 Then every run against the FIRST one (the reference), on the same slides:
   - change in QWK, with a paired bootstrap 95% CI
-  - change in GG2 caught and in GG1 called GG2, with a McNemar test (exact: only the slides
-    where the two runs disagree count)
+  - change in GG2 caught, GG1 called GG2 and far off, with a McNemar test (exact: only the
+    slides where the two runs disagree count)
 
 Only validation predictions of the development slides are used: the test set stays locked.
 
@@ -61,11 +63,15 @@ def load_run(run_dir, splits_file):
     return pd.concat(parts).set_index("image_id")
 
 
+FAR = 3              # grade groups away from the reference grade that count as far off
+
+
 def boundary(y, p):
     gg1, gg2 = y == 1, y == 2
     return {"gg2_caught": int((p[gg2] == 2).sum()), "n_gg2": int(gg2.sum()),
             "gg1_called_gg2": int((p[gg1] == 2).sum()), "n_gg1": int(gg1.sum()),
-            "gg2_called_gg1": int((p[gg2] == 1).sum())}
+            "gg2_called_gg1": int((p[gg2] == 1).sum()),
+            "far_off": int((np.abs(p - y) >= FAR).sum())}
 
 
 def mcnemar(a_hit, b_hit):
@@ -118,7 +124,7 @@ def main():
             print(f"{n:>20}: QWK {res[n]['qwk']:.3f} ({ci_q[0]:.3f}-{ci_q[1]:.3f}) | "
                   f"GG2 caught {b['gg2_caught']}/{b['n_gg2']} = {b['gg2_caught'] / b['n_gg2']:.1%} ({s[0]:.1%}-{s[1]:.1%}) | "
                   f"GG1 called GG2 {b['gg1_called_gg2']}/{b['n_gg1']} = {b['gg1_called_gg2'] / b['n_gg1']:.1%} ({f[0]:.1%}-{f[1]:.1%}) | "
-                  f"GG2 called GG1 {b['gg2_called_gg1']}")
+                  f"GG2 called GG1 {b['gg2_called_gg1']} | far off {b['far_off']}")
         ref = runs[0].pred.values
         for n, r in zip(names[1:], runs[1:]):
             p = r.pred.values
@@ -127,13 +133,15 @@ def main():
             gg2, gg1 = m & (y == 2), m & (y == 1)
             lost, won, p2 = mcnemar(ref[gg2] == 2, p[gg2] == 2)
             fa, fb, p1 = mcnemar(ref[gg1] == 2, p[gg1] == 2)
+            xa, xb, p3 = mcnemar(np.abs(ref[m] - y[m]) >= FAR, np.abs(p[m] - y[m]) >= FAR)
             res[n]["vs_reference"] = {"qwk_change": float(fast_qwk(y[m], p[m]) - fast_qwk(y[m], ref[m])), "qwk_change_ci95": ci.tolist(),
                                       "gg2_caught_only_reference": lost, "gg2_caught_only_this": won, "gg2_mcnemar_p": p2,
-                                      "gg1_called_gg2_only_reference": fa, "gg1_called_gg2_only_this": fb, "gg1_mcnemar_p": p1}
+                                      "gg1_called_gg2_only_reference": fa, "gg1_called_gg2_only_this": fb, "gg1_mcnemar_p": p1,
+                                      "far_off_only_reference": xa, "far_off_only_this": xb, "far_off_mcnemar_p": p3}
             v = res[n]["vs_reference"]
             print(f"{'':>20}  vs {names[0]}: QWK {v['qwk_change']:+.3f} ({ci[0]:+.3f} to {ci[1]:+.3f}) | "
                   f"GG2 caught {won - lost:+d} (only ref {lost}, only this {won}, p = {p2:.3f}) | "
-                  f"GG1 called GG2 {fb - fa:+d} (p = {p1:.3f})  [{n}]")
+                  f"GG1 called GG2 {fb - fa:+d} (p = {p1:.3f}) | far off {xb - xa:+d} (p = {p3:.3f})  [{n}]")
         out["groups"][g] = res
 
     if args.out:

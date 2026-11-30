@@ -55,6 +55,7 @@ class TrainConfig:
     seed: int = 42
     class_weights: bool = False   # weight the loss so rarer grades cost more (see train.py)
     boundary_weight: float = 0.0  # extra loss on probability across the GG1/GG2 boundary (0 = off; the concept doc says 3)
+    emd_weight: float = 0.0       # extra ordinal loss: squared earth mover's distance (0 = off; see train.emd_loss)
 
 
 PATHS = Paths()

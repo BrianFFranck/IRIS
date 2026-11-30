@@ -32,7 +32,23 @@ def boundary_penalty(logits, label):
     return probs.sum() * 0
 
 
-def run_epoch(model, loader, loss_fn, optimizer=None, device="cpu", boundary_weight=0.0):
+def emd_loss(logits, label):
+    """Squared earth mover's distance between the predicted grades and the true grade (Hou et al. 2017).
+
+    ISUP is ordinal (0 < 1 < ... < 5); cross-entropy treats the grades as unrelated classes, so a
+    benign slide called ISUP 5 costs it the same as one called ISUP 1. This loss compares the
+    CUMULATIVE probabilities, P(grade <= k) for k = 0..4, with those of the true grade: all the
+    probability on a grade d steps away costs d, so far-off grades cost more. 0 when perfect.
+    logits: (batch, n_classes); label: (batch,).
+    """
+    probs = torch.softmax(logits, dim=-1)
+    n = probs.shape[-1]
+    cdf_pred = probs.cumsum(-1)[:, :-1]                                           # P(grade <= k), k = 0..n-2
+    cdf_true = (torch.arange(n - 1, device=logits.device) >= label[:, None]).float()
+    return ((cdf_pred - cdf_true) ** 2).sum(-1).mean()
+
+
+def run_epoch(model, loader, loss_fn, optimizer=None, device="cpu", boundary_weight=0.0, emd_weight=0.0):
     train = optimizer is not None
     model.train(train)
     losses, y_true, y_pred = [], [], []
@@ -42,6 +58,8 @@ def run_epoch(model, loader, loss_fn, optimizer=None, device="cpu", boundary_wei
             out = model(feats)
             loss = loss_fn(out["logits"], label)
             loss = loss + boundary_weight * boundary_penalty(out["logits"], label)
+            if emd_weight:
+                loss = loss + emd_weight * emd_loss(out["logits"], label)
             
             if train:
                 optimizer.zero_grad()
@@ -60,9 +78,9 @@ def train_fold(model, train_ds, val_ds, cfg: TrainConfig, out_dir: Path, device=
     train_dl = DataLoader(train_ds, batch_size=1, shuffle=True, num_workers=0)
     val_dl = DataLoader(val_ds, batch_size=1, shuffle=False, num_workers=0)
 
-    # TODO (experiment): ISUP is ORDINAL (0<1<...<5) but CrossEntropy treats it as
-    # 6 unrelated classes. Try regression (1 output + MSELoss, then round /
-    # optimise thresholds), which most top PANDA solutions used, and compare QWK.
+    # ISUP is ORDINAL (0<1<...<5) but CrossEntropy treats it as 6 unrelated classes:
+    # cfg.emd_weight adds an ordinal loss (emd_loss). Not tried yet: regression (1 output +
+    # MSELoss, then thresholds), which most top PANDA solutions used.
     weight = None
     if cfg.class_weights:
         counts = np.bincount(train_ds.df.isup_grade, minlength=cfg.n_classes)
@@ -75,8 +93,8 @@ def train_fold(model, train_ds, val_ds, cfg: TrainConfig, out_dir: Path, device=
 
     best, history = -1.0, []
     for epoch in range(cfg.epochs):
-        tr_loss, tr_qwk, *_ = run_epoch(model, train_dl, loss_fn, optimizer, device, cfg.boundary_weight)
-        va_loss, va_qwk, yt, yp = run_epoch(model, val_dl, loss_fn, None, device, cfg.boundary_weight)
+        tr_loss, tr_qwk, *_ = run_epoch(model, train_dl, loss_fn, optimizer, device, cfg.boundary_weight, cfg.emd_weight)
+        va_loss, va_qwk, yt, yp = run_epoch(model, val_dl, loss_fn, None, device, cfg.boundary_weight, cfg.emd_weight)
         scheduler.step()
         history.append(dict(epoch=epoch, tr_loss=tr_loss, tr_qwk=tr_qwk, va_loss=va_loss, va_qwk=va_qwk))
         print(f"ep {epoch:02d} | train loss {tr_loss:.3f} qwk {tr_qwk:.3f} | val loss {va_loss:.3f} qwk {va_qwk:.3f}")
