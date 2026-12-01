@@ -55,7 +55,9 @@ def load_run(run_dir, splits_file):
     for k in sorted(df.fold.unique()):
         p = json.load(open(Path(run_dir) / f"fold{k}" / "val_preds.json"))
         fold = df[df.fold == k]
-        if len(fold) != len(p["y_true"]):
+        if "image_ids" in p:                   # written by 17_interior_panda.py: may cover only some slides
+            fold = fold.set_index("image_id").loc[p["image_ids"]].reset_index()
+        elif len(fold) != len(p["y_true"]):
             fold = fold[~fold.image_id.isin(NO_FEATURES)]
         assert list(fold.isup_grade) == p["y_true"], f"{run_dir} fold {k}: slides out of order"
         parts.append(pd.DataFrame({"image_id": fold.image_id.values, "centre": fold.data_provider.values,
@@ -115,15 +117,15 @@ def main():
             b = boundary(y[m], p[m])
             gg2 = np.flatnonzero(m & (y == 2))
             gg1 = np.flatnonzero(m & (y == 1))
-            sens = [(p[i] == 2).mean() for i in (gg2[rng.integers(0, len(gg2), len(gg2))] for _ in range(N_BOOT))]
-            fp = [(p[i] == 2).mean() for i in (gg1[rng.integers(0, len(gg1), len(gg1))] for _ in range(N_BOOT))]
+            sens = [(p[i] == 2).mean() for i in (gg2[rng.integers(0, len(gg2), len(gg2))] for _ in range(N_BOOT))] if len(gg2) else [np.nan]
+            fp = [(p[i] == 2).mean() for i in (gg1[rng.integers(0, len(gg1), len(gg1))] for _ in range(N_BOOT))] if len(gg1) else [np.nan]
             res[n] = {"qwk": float(fast_qwk(y[m], p[m])), "qwk_ci95": ci_q.tolist(), **b,
                       "gg2_caught_ci95": np.percentile(sens, [2.5, 97.5]).tolist(),
                       "gg1_called_gg2_ci95": np.percentile(fp, [2.5, 97.5]).tolist()}
             s, f = np.percentile(sens, [2.5, 97.5]), np.percentile(fp, [2.5, 97.5])
             print(f"{n:>20}: QWK {res[n]['qwk']:.3f} ({ci_q[0]:.3f}-{ci_q[1]:.3f}) | "
-                  f"GG2 caught {b['gg2_caught']}/{b['n_gg2']} = {b['gg2_caught'] / b['n_gg2']:.1%} ({s[0]:.1%}-{s[1]:.1%}) | "
-                  f"GG1 called GG2 {b['gg1_called_gg2']}/{b['n_gg1']} = {b['gg1_called_gg2'] / b['n_gg1']:.1%} ({f[0]:.1%}-{f[1]:.1%}) | "
+                  f"GG2 caught {b['gg2_caught']}/{b['n_gg2']} = {b['gg2_caught'] / max(b['n_gg2'], 1):.1%} ({s[0]:.1%}-{s[1]:.1%}) | "
+                  f"GG1 called GG2 {b['gg1_called_gg2']}/{b['n_gg1']} = {b['gg1_called_gg2'] / max(b['n_gg1'], 1):.1%} ({f[0]:.1%}-{f[1]:.1%}) | "
                   f"GG2 called GG1 {b['gg2_called_gg1']} | far off {b['far_off']}")
         ref = runs[0].pred.values
         for n, r in zip(names[1:], runs[1:]):

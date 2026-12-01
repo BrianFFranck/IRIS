@@ -8,7 +8,8 @@ with many core edges and small fragments. Two ways of showing the model fewer ti
      tissue tiles too (drops core edges and small fragments); a slide with fewer than 20 interior
      tiles keeps all its tiles
   C  (added 2026-11-29) only small fragments left out: groups of fewer than 20 touching tiles
-Also grades from all tiles again, as a check: it must match scripts/14_grade_external.py.
+Also grades from all tiles again, as a check: it must match scripts/14_grade_external.py --all-tiles
+(since 2026-11-29, 14 without --all-tiles applies the fragment rule and matches cores.csv instead).
 No retraining; the same PANDA-trained fold models as the main PAR test.
 
 Usage:

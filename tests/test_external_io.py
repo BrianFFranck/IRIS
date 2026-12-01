@@ -140,3 +140,26 @@ def test_slide_names():
     assert ext.slide_name(ext.file_name("https://zenodo.org/records/1/files/1_057.ome.tiff?download=1")) == "1_057"
     assert ext.slide_name(ext.file_name("https://ftp.ebi.ac.uk/x/c001a_grundium.svs")) == "c001a_grundium"
     assert ext.slide_name("slide.ome.tif") == "slide"
+
+
+def test_failed_download_leaves_no_partial_file(server, tmp_path):
+    url, state = server
+    state["cut"] = 99
+    with pytest.raises(RuntimeError):
+        ext.fetch(url, tmp_path)
+    assert list(tmp_path.iterdir()) == [], "a partial slide (GBs on a real run) must not stay on disk"
+
+
+def test_bag_saved_whole_or_not_at_all(tmp_path, monkeypatch):
+    out = tmp_path / "slide.pt"
+    ext.save_bag({"features": ext.torch.zeros(3, 2)}, out)
+    assert out.exists() and not (tmp_path / "slide.pt.tmp").exists()
+
+    def stopped_midway(obj, f):                      # like Kaggle's time limit hitting during a save
+        open(f, "wb").write(b"half a file")
+        raise KeyboardInterrupt
+    monkeypatch.setattr(ext.torch, "save", stopped_midway)
+    out2 = tmp_path / "slide2.pt"
+    with pytest.raises(KeyboardInterrupt):
+        ext.save_bag({}, out2)
+    assert not out2.exists(), "a half-written bag must not look done to the next run"

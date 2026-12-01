@@ -8,11 +8,12 @@ training), once from all its tiles and once from its interior tiles only (a slid
 
 Writes, for each version, fold<k>/val_preds.json like a training run, so the two can be compared
 with scripts/12_compare_runs.py; the all-tiles version must reproduce the training run's own
-val_preds.json exactly (checked here).
+val_preds.json (counted and printed here: compare the two numbers).
 
 Usage:
   python scripts/17_interior_panda.py FEATURES_DIR RUN_DIR --splits data/splits.csv --out runs/interior_panda
   then: python scripts/12_compare_runs.py runs/interior_panda/all runs/interior_panda/interior --names all interior
+  (with --keep cores the second folder is runs/interior_panda/cores)
   --keep cores: leave out only small fragments (groups of fewer than 20 touching tiles) instead
 """
 import argparse
@@ -51,7 +52,7 @@ def main():
         m.load_state_dict(torch.load(args.run_dir / f"fold{k}" / "best.pt", map_location="cpu"))
         m.eval()
         done = []
-        res = {"all": {"y_true": [], "y_pred": []}, args.keep: {"y_true": [], "y_pred": []}}
+        res = {"all": {"y_true": [], "y_pred": [], "image_ids": []}, args.keep: {"y_true": [], "y_pred": [], "image_ids": []}}
         for r in df[df.fold == k].itertuples():
             f = args.features / f"{r.image_id}.pt"
             if not f.exists():                 # no features (the empty slide, or not on this computer)
@@ -68,6 +69,7 @@ def main():
             with torch.no_grad():
                 for name, xx in (("all", x), (args.keep, x[torch.from_numpy(keep)])):
                     res[name]["y_true"].append(int(r.isup_grade))
+                    res[name]["image_ids"].append(r.image_id)
                     res[name]["y_pred"].append(int(m(xx)["logits"].argmax(-1)))
         for name, p in res.items():
             (args.out / name / f"fold{k}").mkdir(parents=True, exist_ok=True)

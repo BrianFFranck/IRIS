@@ -13,6 +13,7 @@ Usage:
 By default the log is pushed and the profile card redrawn only when the run is a new best.
 """
 import argparse
+import re
 from pathlib import Path
 
 from iris.config import PATHS
@@ -28,7 +29,12 @@ def main():
     ap.add_argument("--publish", action="store_true", help="push and refresh the card even if the run is not a new best")
     ap.add_argument("--dry-run", action="store_true", help="print the row and change nothing")
     args = ap.parse_args()
-    run = args.run or max(p for p in PATHS.runs.iterdir() if p.is_dir())
+    # newest training run: runs/ also holds result folders (par, par339, compare, ...) that are not runs
+    runs = [p for p in PATHS.runs.iterdir() if p.is_dir() and re.match(r"^\d{8}-\d{4}_", p.name)
+            and any(p.glob("fold*/val_preds.json"))]           # a cross-validation run, not e.g. a cross-centre one
+    if not args.run and not runs:
+        raise SystemExit(f"no training run folders (YYYYMMDD-HHMM_model) in {PATHS.runs}")
+    run = args.run or max(runs, key=lambda p: p.name)
     row = log_run(run, args.note, args.settings, publish=False if args.no_publish else (True if args.publish else "auto"), dry_run=args.dry_run)
     if args.dry_run:
         print(row)

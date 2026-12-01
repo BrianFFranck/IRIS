@@ -23,6 +23,7 @@ Usage:
 """
 import argparse
 import http.client
+import os
 import shutil
 import tempfile
 import time
@@ -70,9 +71,18 @@ def fetch(src: str, tmp: Path) -> tuple[Path, bool]:
                 raise OSError(f"download cut short: {got:,} of {expected:,} bytes")
             return dest, True
         except (OSError, http.client.HTTPException) as e:
+            dest.unlink(missing_ok=True)           # a partial slide can be GBs: never keep it
             print(f"  download failed ({e}), retry {attempt + 1}/{DOWNLOAD_TRIES}", flush=True)
             time.sleep(10)
     raise RuntimeError(f"could not download {src}")
+
+
+def save_bag(bag, path: Path):
+    """Write to a temporary name, then rename: a run stopped mid-save (Kaggle's time limit) leaves no
+    half-written <name>.pt that a rerun would take as done."""
+    tmp = path.with_name(path.name + ".tmp")
+    torch.save(bag, tmp)
+    os.replace(tmp, path)
 
 
 def main():
@@ -144,7 +154,7 @@ def main():
                     with torch.no_grad():
                         feats.append(model(batch.to(args.device)).cpu().half())
                 bag.update(features=torch.cat(feats), coords=torch.from_numpy(coords))
-                torch.save(bag, o / f"{name}.pt")
+                save_bag(bag, o / f"{name}.pt")
             print(f"[{n + 1}/{len(todo)}] {name}: {len(coords)} tiles, {tiler.mpp0:.3f} um/px, read {tiler.read_px} px | "
                   f"waited {t_dl:.0f} s for the download, {time.time() - t0 - t_dl:.0f} s to process", flush=True)
         except Exception as e:                 # a damaged slide must not stop the whole run

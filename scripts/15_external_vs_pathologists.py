@@ -59,6 +59,11 @@ def load_grades(path):
     return g.grade.astype(int)
 
 
+def pct(x):
+    """0.25 -> '25%'; None (nothing to measure) -> 'n/a'."""
+    return "n/a" if x is None else f"{x:.0%}"
+
+
 def qwk_ci(y, p, idx):
     return [float(np.quantile([fast_qwk(y[i], p[i]) for i in idx], q)) for q in (0.025, 0.975)]
 
@@ -110,6 +115,7 @@ def main():
             ok = lab[col].notna().values
             y, yp = lab[col].values[ok].astype(int), p.values[ok]
             if len(y) < 10:
+                print(f"  vs {rater}: only {len(y)} graded slides, no QWK")
                 continue
             if rater not in boot:
                 boot[rater] = [rng.integers(0, len(y), len(y)) for _ in range(N_BOOT)]
@@ -128,22 +134,29 @@ def main():
                        "ci": [ci.low, ci.high] if ci else None}
         b = m["benign"]
         print(f"  benign by both pathologists ({b['n']} slides): Iris says benign {b['called_benign']}, "
-              f"ISUP 1-2 {b['called_isup_1_2']}, ISUP 3+ {k_hi} = {b['share_3_plus']:.0%} "
-              f"[{b['ci'][0]:.0%}, {b['ci'][1]:.0%}]")
-        y = lab.isup_1.values.astype(int)
-        conf = pd.crosstab(pd.Series(y, name="pathologist 1"), pd.Series(p.values, name="Iris"),
+              f"ISUP 1-2 {b['called_isup_1_2']}, ISUP 3+ {k_hi} = {pct(b['share_3_plus'])} "
+              f"[{pct(b['ci'] and b['ci'][0])}, {pct(b['ci'] and b['ci'][1])}]")
+        ok1 = lab.isup_1.notna().values            # slides pathologist 1 did not grade cannot be in the table
+        y = lab.isup_1.values[ok1].astype(int)
+        conf = pd.crosstab(pd.Series(y, name="pathologist 1"), pd.Series(p.values[ok1], name="Iris"),
                            dropna=False).reindex(index=range(6), columns=range(6), fill_value=0)
         m["confusion_vs_pathologist_1"] = conf.values.tolist()
-        print("  confusion table (rows: pathologist 1, columns: Iris)")
+        m["confusion_slides_left_out"] = int((~ok1).sum())
+        print(f"  confusion table (rows: pathologist 1, columns: Iris)"
+              f"{f'; {(~ok1).sum()} slides without a pathologist 1 grade left out' if (~ok1).any() else ''}")
         print("    " + conf.to_string().replace("\n", "\n    "))
-        q1, q2 = m["qwk"]["pathologist 1"]["qwk"], m["qwk"]["pathologist 2"]["qwk"]
-        m["rule"] = {"qwk_pass": bool(q1 >= RULE_QWK and q2 >= RULE_QWK),
-                     "benign_pass": bool(b["share_3_plus"] is not None and b["share_3_plus"] < RULE_BENIGN)}
-        m["rule"]["pass"] = m["rule"]["qwk_pass"] and m["rule"]["benign_pass"]
-        print(f"  RULE: QWK >= {RULE_QWK} vs both: {'yes' if m['rule']['qwk_pass'] else 'NO'} "
-              f"({q1:.3f}, {q2:.3f}) | benign called ISUP 3+ below {RULE_BENIGN:.0%}: "
-              f"{'yes' if m['rule']['benign_pass'] else 'NO'} ({b['share_3_plus']:.0%}) "
-              f"-> {'PASS' if m['rule']['pass'] else 'FAIL'}")
+        q1, q2 = (m["qwk"].get(r, {}).get("qwk") for r in ("pathologist 1", "pathologist 2"))
+        if q1 is None or q2 is None or b["share_3_plus"] is None:
+            m["rule"] = {"qwk_pass": None, "benign_pass": None, "pass": None}
+            print("  RULE: not judged (too few slides graded by both pathologists, or no benign slides)")
+        else:
+            m["rule"] = {"qwk_pass": bool(q1 >= RULE_QWK and q2 >= RULE_QWK),
+                         "benign_pass": bool(b["share_3_plus"] < RULE_BENIGN)}
+            m["rule"]["pass"] = m["rule"]["qwk_pass"] and m["rule"]["benign_pass"]
+            print(f"  RULE: QWK >= {RULE_QWK} vs both: {'yes' if m['rule']['qwk_pass'] else 'NO'} "
+                  f"({q1:.3f}, {q2:.3f}) | benign called ISUP 3+ below {RULE_BENIGN:.0%}: "
+                  f"{'yes' if m['rule']['benign_pass'] else 'NO'} ({pct(b['share_3_plus'])}) "
+                  f"-> {'PASS' if m['rule']['pass'] else 'FAIL'}")
         out["models"][n] = m
 
     ref = names[0]

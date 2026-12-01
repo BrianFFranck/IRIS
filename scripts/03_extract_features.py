@@ -13,6 +13,7 @@ Usage:
         # training then mixes these bags with the original ones (see --aug-features in 04_train.py)
 """
 import argparse
+import os
 from pathlib import Path
 
 import numpy as np
@@ -71,7 +72,9 @@ def main():
             batch = torch.stack(list(pool.map(load, coords[i : i + args.batch])))
             feats.append(model(batch.to(args.device)).cpu().half())   # fp16 halves disk use
         bag.update(features=torch.cat(feats), coords=torch.from_numpy(coords))
-        torch.save(bag, out)
+        tmp = out.with_name(out.name + ".tmp")    # whole file or none: a stop mid-save must not look done
+        torch.save(bag, tmp)
+        os.replace(tmp, out)
 
     # TODO (speed): reading tiles is single-threaded here. If it's the bottleneck
     # (check with htop: one core busy, others idle), wrap the tile reading in a
