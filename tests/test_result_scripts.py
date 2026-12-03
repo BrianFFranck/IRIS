@@ -50,3 +50,23 @@ def test_external_judge_does_not_crash_on_a_few_slides(tmp_path, monkeypatch, ca
     assert out["rule"]["pass"] is None                          # not judged, not a fake PASS or FAIL
     assert sum(map(sum, out["confusion_vs_pathologist_1"])) == 4 and out["confusion_slides_left_out"] == 1
     assert "not judged" in capsys.readouterr().out
+
+
+train_script = load("04_train.py")
+REPO = Path(__file__).parents[1]
+
+
+def test_excluded_slides_leave_training_only():
+    """The label-mask conflict list (scripts/19): out of every fold's training set, but each fold
+    is still judged on all its slides, so the run is compared with the main model slide for slide."""
+    df = pd.read_csv(REPO / "kaggle" / "splits" / "splits.csv")
+    exclude = set(pd.read_csv(REPO / "kaggle" / "splits" / "label_mask_conflicts.csv").image_id)
+    assert len(exclude) == 219
+    assert exclude <= set(df[df.data_provider == "radboud"].image_id), "only Radboud development slides"
+    for fold in range(5):
+        train = train_script.training_slides(df, fold, exclude)
+        everyone_else = df[df.fold != fold]
+        assert not set(train.image_id) & exclude
+        assert len(train) == len(everyone_else) - len(exclude - set(df[df.fold == fold].image_id))
+        assert (train.fold != fold).all()
+    assert len(train_script.training_slides(df, 0)) == (df.fold != 0).sum(), "no list: nothing left out"

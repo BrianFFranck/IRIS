@@ -23,6 +23,8 @@ Usage:
     --splits runs_kaggle/traingrouped/runs/20261123-1941_abmil kaggle/splits/splits_grouped.csv
   --names "original colours" "stain"      short names for the table (default: folder names)
   --out FILE.json                         also save every number
+  --listed FILE.csv                       two more groups: the slides in FILE (image_id column) and
+                                          all the others, e.g. kaggle/splits/label_mask_conflicts.csv
 """
 import argparse
 import json
@@ -89,6 +91,7 @@ def main():
     ap.add_argument("--names", nargs="+")
     ap.add_argument("--splits", nargs=2, action="append", default=[], metavar=("RUN", "SPLITS"))
     ap.add_argument("--out", type=Path)
+    ap.add_argument("--listed", type=Path, help="CSV of image_ids: also report these slides and all the others")
     args = ap.parse_args()
     names = args.names or [r.name for r in args.runs]
     assert len(names) == len(args.runs)
@@ -104,6 +107,13 @@ def main():
 
     rng = np.random.default_rng(42)
     boot = {g: [np.flatnonzero(m)[rng.integers(0, m.sum(), m.sum())] for _ in range(N_BOOT)] for g, m in groups.items()}
+    if args.listed:                         # own random draws, so the numbers above stay exactly as without --listed
+        listed = np.isin(ids, pd.read_csv(args.listed).image_id)
+        groups["not listed"], groups["listed"] = ~listed, listed
+        rng_l = np.random.default_rng(43)
+        for g in ("not listed", "listed"):
+            m = groups[g]
+            boot[g] = [np.flatnonzero(m)[rng_l.integers(0, m.sum(), m.sum())] for _ in range(N_BOOT)]
     assert abs(fast_qwk(y, runs[0].pred.values) - qwk(y, runs[0].pred.values)) < 1e-9
 
     out = {"runs": dict(zip(names, map(str, args.runs))), "slides": len(y), "groups": {}}

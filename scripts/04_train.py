@@ -6,6 +6,8 @@ Usage:
   python scripts/04_train.py --model meanmax --folds 0  # just one fold, quick
   python scripts/04_train.py --model abmil --class-weights   # rarer grades cost more
   python scripts/04_train.py --model abmil --emd-weight 1    # far-off grades cost more (ordinal loss)
+  python scripts/04_train.py --model abmil --exclude kaggle/splits/label_mask_conflicts.csv
+                                                         # leave these slides out of training (validation keeps them)
 
 A full run (all folds) is written to experiments.md by itself. If it is a new best it is
 also pushed and shown on the GitHub profile card; otherwise it stays local. Quick runs
@@ -29,6 +31,11 @@ from iris.runlog import log_run
 from iris.train import train_fold
 
 
+def training_slides(df, fold, exclude=()):
+    """The slides a fold trains on: every development slide outside the fold, minus `exclude`."""
+    return df[(df.fold != fold) & ~df.image_id.isin(exclude)]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", choices=list(MODELS), default="meanmax")
@@ -48,6 +55,9 @@ def main():
     ap.add_argument("--boundary-weight", type=float, default=0.0, help="extra loss for probability across the GG1/GG2 boundary, e.g. 3")
     ap.add_argument("--emd-weight", type=float, default=0.0,
                     help="extra ordinal loss (squared earth mover's distance): far-off grades cost more, e.g. 1")
+    ap.add_argument("--exclude", type=Path, default=None,
+                    help="CSV with an image_id column: slides left out of TRAINING only; they stay in validation, "
+                         "graded against their original labels")
     args = ap.parse_args()
 
     cfg = TrainConfig()
@@ -79,6 +89,11 @@ def main():
     df = pd.read_csv(PATHS.splits)
     test_ids = set(pd.read_csv(PATHS.test_split).image_id)
     assert not test_ids & set(df.image_id), "test slides found in the development split"
+    exclude = set()
+    if args.exclude:
+        exclude = set(pd.read_csv(args.exclude).image_id)
+        assert exclude <= set(df.image_id), "--exclude lists slides that are not development slides"
+        args.settings = ", ".join(x for x in [f"{len(exclude)} slides left out of training ({args.exclude.name})", args.settings] if x)
     # the feature size depends on the encoder (1024 ResNet-50, 768 Hibou-B, 3072 Midnight): read it from the files
     cfg.feat_dim = int(torch.load(next(PATHS.features.glob("*.pt")), weights_only=True)["features"].shape[1])
     print(f"feature size per tile: {cfg.feat_dim}")
@@ -86,7 +101,7 @@ def main():
     run_dir = PATHS.runs / f"{datetime.now():%Y%m%d-%H%M}_{args.model}"
     scores = []
     for fold in args.folds if args.folds is not None else range(cfg.n_folds):
-        train_ds = BagDataset(df[df.fold != fold], PATHS.features, max_tiles=args.max_tiles,
+        train_ds = BagDataset(training_slides(df, fold, exclude), PATHS.features, max_tiles=args.max_tiles,
                               aug_dir=args.aug_features, aug_p=args.aug_p)
         val_ds = BagDataset(df[df.fold == fold], PATHS.features)
         print(f"\n=== fold {fold}: {len(train_ds)} train / {len(val_ds)} val slides")
