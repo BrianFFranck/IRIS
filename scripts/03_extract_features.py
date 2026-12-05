@@ -11,6 +11,9 @@ Usage:
   python scripts/03_extract_features.py --stain jitter --out data/features_aug
         # stain augmentation: give each slide a random new colouring (same for all its tiles);
         # training then mixes these bags with the original ones (see --aug-features in 04_train.py)
+  python scripts/03_extract_features.py --stain macenko+jitter --out data/features_both_aug
+        # both: normalise first, then the same random colouring as --stain jitter gives that slide;
+        # training mixes these bags with the --stain macenko ones
 """
 import argparse
 import os
@@ -27,6 +30,33 @@ from iris.data.tiling import open_slide, read_tile
 from iris.features import FEAT_DIMS, build_extractor
 
 
+STAIN_MODES = ["none", "macenko", "jitter", "macenko+jitter"]
+
+
+def recolouring(mode, slide, coords, cfg, slide_id, aug_seed=0):
+    """What to do to each tile's colours before the encoder, and what to record in the bag.
+
+    Returns (recolour, bag): recolour(tile) -> tile, and the bag's stain entries.
+    The random colouring depends only on the slide id and aug_seed, so a rerun gives the same
+    one, and "macenko+jitter" gives each slide the same colouring as "jitter" does.
+    """
+    assert mode in STAIN_MODES, mode
+    bag, steps = {}, []
+    if "macenko" in mode:
+        he, max_c, bag["stain_reference_colours"] = stain.fit_slide(slide, coords, cfg)
+        steps.append(lambda t: stain.normalize(t, he, max_c))
+    if "jitter" in mode:
+        factors = stain.random_factors(np.random.default_rng([aug_seed, int(slide_id[:12], 16)]))
+        bag["stain_factors"] = torch.from_numpy(factors)
+        steps.append(lambda t: stain.jitter(t, factors))
+
+    def recolour(tile):
+        for step in steps:                   # normalise first, then recolour
+            tile = step(tile)
+        return tile
+    return recolour, bag
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
@@ -35,9 +65,10 @@ def main():
     ap.add_argument("--workers", type=int, default=4, help="tiles read at the same time")
     ap.add_argument("--encoder", default="resnet50", choices=list(FEAT_DIMS))
     ap.add_argument("--out", type=Path, default=PATHS.features, help="folder for the feature bags")
-    ap.add_argument("--stain", choices=["none", "macenko", "jitter"], default="none",
-                    help="macenko: stain-normalise every tile first; jitter: random colouring per slide (see iris/data/stain.py)")
-    ap.add_argument("--aug-seed", type=int, default=0, help="with --stain jitter: which random colourings")
+    ap.add_argument("--stain", choices=STAIN_MODES, default="none",
+                    help="macenko: stain-normalise every tile first; jitter: random colouring per slide; "
+                         "macenko+jitter: normalise, then the random colouring (see iris/data/stain.py)")
+    ap.add_argument("--aug-seed", type=int, default=0, help="with jitter: which random colourings")
     args = ap.parse_args()
 
     cfg = TileConfig()
@@ -55,18 +86,8 @@ def main():
         if len(coords) == 0:
             continue
         slide = open_slide(PATHS.images / f"{cpath.stem}.tiff")
-        bag = {}
-        if args.stain == "macenko":
-            he, max_c, bag["stain_reference_colours"] = stain.fit_slide(slide, coords, cfg)
-            load = lambda xy: tf(stain.normalize(read_tile(slide, xy, cfg), he, max_c))
-        elif args.stain == "jitter":
-            # the colouring depends only on the slide and --aug-seed, so a rerun gives the same one
-            rng = np.random.default_rng([args.aug_seed, int(cpath.stem[:12], 16)])
-            factors = stain.random_factors(rng)
-            bag["stain_factors"] = torch.from_numpy(factors)
-            load = lambda xy: tf(stain.jitter(read_tile(slide, xy, cfg), factors))
-        else:
-            load = lambda xy: tf(read_tile(slide, xy, cfg))
+        recolour, bag = recolouring(args.stain, slide, coords, cfg, cpath.stem, args.aug_seed)
+        load = lambda xy: tf(recolour(read_tile(slide, xy, cfg)))
         feats = []
         for i in range(0, len(coords), args.batch):
             batch = torch.stack(list(pool.map(load, coords[i : i + args.batch])))
