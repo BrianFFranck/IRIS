@@ -53,7 +53,16 @@ Each tile was encoded by a frozen encoder; no encoder was fine-tuned.
 - **Hibou-B** [ref] (HistAI; ViT-B/14 with 4 register tokens, self-supervised DINOv2 training on
   pathology images; Apache 2.0 licence): tiles resized from 256 to 224 pixels, normalised with
   the encoder's own mean and standard deviation, and represented by the normalised CLS token
-  (768 numbers). Main encoder.
+  (768 numbers). Main encoder. **Pretraining data and overlap with PANDA:** Hibou-B was
+  pretrained by its authors on a proprietary dataset of 936,441 H&E and 202,464 non-H&E slides
+  from 306,400 cases (human tissue of various sites, veterinary biopsies, 2,676 cytology slides;
+  512 million tiles for Hibou-B) [ref, section 3.1]. The authors state that the models "were
+  trained exclusively on a private dataset" [ref, section 4]; no public dataset is named as a
+  source, prostate tissue is not mentioned, and PANDA is not among their benchmarks. The
+  institutions, countries and scanners are not reported and the data are not released, so an
+  overlap with the PANDA slides (Radboud, Karolinska) cannot be checked directly; it rests on the
+  authors' statement. Any overlap would concern images only, not grades: the pretraining is
+  self-supervised and uses no labels.
 - **ResNet-50** [ref] (ImageNet weights, truncated after the third block, global average pooling;
   1,024 numbers): baseline.
 
@@ -214,6 +223,13 @@ used in the choice (PBGG and the locked test set).
   slides switch each way, so single-slide answers near the GG1/GG2 boundary are not stable
   across retraining. Comparisons use totals over many slides.
 - **Patients.** Similarity is only a stand-in for patient identity.
+- **Encoder pretraining overlap (checked 2026-12-07).** Hibou-B's pretraining data are private;
+  the paper (arXiv 2406.05074, v1 and v2, section 3.1 and section 4) names no public source and
+  describes no check against benchmark data, so "no PANDA slides in pretraining" is the authors'
+  statement, not something we verified. Options: ask HistAI directly whether Radboud or
+  Karolinska slides are in the data, and report this limit plainly. Comparisons between our own
+  models (colour conditions, seeds) are not affected: they all share the same frozen encoder.
+  An encoder with public pretraining data could be compared if a reviewer asks.
 - **Two centres in development.** PAR showed that this matters (Iris fails the pre-specified
   external criterion). The fragment rule was chosen with PAR in view; confirm it on PBGG [TBD]
   and on the locked test set before reporting it as validated.
