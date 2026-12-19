@@ -218,11 +218,37 @@ used in the choice (PBGG and the locked test set).
   a fixed number of epochs / an inner validation split). Decide before unlocking the test set.
   Measured 2026-11-26: best-epoch vs last-epoch validation QWK differ by 0.003 to 0.007 (Hibou-B
   0.884 vs 0.877), so the bias is small and the comparisons hold.
-- **One training seed per experiment.** Measured 2026-11-29: a second seed changes QWK by at
-  most 0.001 and GG2 detection by 3 (Radboud) and 13 (Karolinska) slides, but about 50 GG2
-  slides switch each way, so single-slide answers near the GG1/GG2 boundary are not stable
-  across retraining. Comparisons use totals over many slides.
-- **Patients.** Similarity is only a stand-in for patient identity.
+- **Training randomness.** The four colour conditions were each trained with 3 seeds (42, 1, 2).
+  QWK moves little between seeds (at most 0.012 within a condition and centre), but per-grade
+  counts move a lot: Radboud GG2 caught ranged 282–345 for Macenko and 315–370 for "both".
+  Single runs misled three times (Macenko, "both", augmentation), so per-grade claims are made
+  only from the 3-seed rules, and the final model averages the 3 seeds (test protocol). About 50
+  GG2 slides switch answer each way between seeds, so single-slide answers near the GG1/GG2
+  boundary are not stable. Experiments before the colour study (encoders, loss, fragments) have
+  one seed each, so their per-grade differences are reported as single runs.
+- **Patients (limits of the leakage check, section 7).** PANDA has no patient identifiers, so
+  slide similarity stands in for patient identity. What the check does and does not show:
+  - *What it catches:* leakage through biopsies that look alike (twin similarity in the top 10%
+    of their centre). This is where leakage should help most, and grouping those slides cost
+    only −0.005 QWK (Radboud −0.007, CI includes 0).
+  - *What it misses:* biopsies of one patient that look different (another core, another grade,
+    benign next to tumour) fall below the cut and stay split across folds. Cues shared by one
+    patient's slides that the mean tile feature does not capture are missed too.
+  - *Not a clean bound either way:* grouping also joins similar slides of different patients
+    (same staining batch or scanner), which overstates the leakage effect, while the missed
+    dissimilar biopsies understate it.
+  - *Arbitrary cut:* the top-10% cut was fixed before the run; other cuts were not tried. Single
+    linkage chained 135 Karolinska slides into one group, so the grouped folds are less balanced.
+  - *One run per fold setup:* the original model's QWK moves by at most 0.007 between seeds,
+    so the QWK conclusion holds, but per-grade differences between the two setups (GG2 called
+    GG2 637 → 626) are within seed variation and cannot be read from this check.
+  - *Leakage is real for a few slides:* Radboud slides in a twin group lost about 0.07 accuracy
+    once their twins were kept out, but they are 13% of Radboud slides. Comparisons between our
+    own models are unaffected, since every model used the same folds.
+  - *The test set has the same problem:* it was split per slide, so its patients may also have
+    slides in development, and its QWK means "new slides", not "new patients". Evidence free of
+    patient leakage comes only from the cross-centre tests (the centres share no patients) and
+    the external sets (PAR, PBGG).
 - **Encoder pretraining overlap (checked 2026-12-07).** Hibou-B's pretraining data are private;
   the paper (arXiv 2406.05074, v1 and v2, section 3.1 and section 4) names no public source and
   describes no check against benchmark data, so "no PANDA slides in pretraining" is the authors'

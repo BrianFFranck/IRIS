@@ -44,8 +44,9 @@ Grading from all tiles is reported as a secondary result.
    weight file (`best.pt`) used above, committed to the repository.
 4. Tile the test slides and compute their features (original and Macenko), with the frozen
    settings. Tiling and features never read the labels.
-5. Grade the test slides with every model above. The prediction files are written from the
-   slide images only, then hashed and committed **before** any label is read.
+5. Grade the test slides with every model above, and compute each test slide's twin in
+   development (section 5, leakage check). The prediction files and the twin list are written
+   from the slide images only, then hashed and committed **before** any label is read.
 6. One evaluation script reads the test labels and the committed predictions and computes
    everything in sections 4 and 5. It is run once; its output is committed as it comes out.
 7. Report every result below, whether it supports the hypotheses or not.
@@ -89,11 +90,28 @@ with the paired bootstrap 95% CI of the difference excluding zero in both.
 Everything else (augmentation, normalisation + augmentation, per-grade changes other than those
 above) is descriptive.
 
+**Descriptive: does patient leakage lift the test result?** (added 2026-12-19; the test set was
+split per slide, so a test slide's patient may have other slides in development)
+- *Twin:* each test slide's most similar development slide of the same centre, by the method of
+  the development leakage check (methods section 7): mean of the original-colour Hibou-B tile
+  features, standardised with that centre's development mean and spread, unit length, cosine
+  similarity. Computed in step 5 from the images only and committed with the predictions.
+- *Close twin:* similarity at or above the development cut (Radboud 0.960, Karolinska 0.914).
+- *Reported per centre:* the number of test slides with a close twin; QWK of the primary model on
+  slides with and without a close twin; and the exact-grade accuracy difference within the same
+  grade (close minus rest, weighted by the close-twin slides' grade mix), with a bootstrap 95% CI.
+- *Reading, fixed now:* if the within-grade difference has a CI above zero, part of the test
+  result comes from patients the model has seen, and the QWK on slides without a close twin is
+  reported next to the main QWK as the estimate less affected by leakage. No success criterion
+  depends on this analysis. Dissimilar biopsies of a known patient are not caught (methods
+  section 11), so a null result does not rule leakage out.
+
 ## 6. Limits to state with the results
 
 - **Same patient in development and test.** PANDA has no patient IDs and the split is per slide,
   so a patient's slides can be on both sides. The development check (grouped folds, 2026-11-23)
-  changed QWK by −0.005, so the effect is expected to be small, but it cannot be excluded.
+  changed QWK by −0.005, so the effect is expected to be small, but it cannot be excluded. The
+  test-set twin analysis (section 5) measures it directly for look-alike slides.
 - **Same two centres.** The test set measures performance on new slides from Radboud and
   Karolinska, not on new centres; cross-centre and external results (PAR, PBGG) answer that.
 - **Encoder pretraining data.** Hibou-B's pretraining data are private; an overlap with PANDA
