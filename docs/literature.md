@@ -52,11 +52,18 @@ machine learning. *JMLR* 23(226):1–61; arXiv 2011.03395. Checked (Google Resea
 - QWK weights a disagreement by the squared distance between grades: with 6 grades, the weight is
   (i − j)² / 25. A one-step error (GG2 called GG1) costs 1/25 = 0.04 of a five-step error
   (benign called GG5). So moving many slides across one boundary barely changes QWK.
-  Own arithmetic from the definition; cite a kappa reference (e.g. Cohen 1968) for it.
+  Own arithmetic from the definition of weighted kappa: **Cohen J (1968).** Weighted kappa:
+  nominal scale agreement with provision for scaled disagreement or partial credit.
+  *Psychological Bulletin* 70(4):213–220, doi:10.1037/h0026256. Checked (abstract).
 - The Gleason2019 challenge paper notes that unweighted and weighted (linear or quadratic) kappa
   behave differently with the number of categories, so kappa values are hard to compare across
   studies. To find: the exact reference (Foucart et al. 2021?).
-- To find: a methods paper that criticises QWK as the only metric for ordinal medical grading.
+- **Warrens MJ (2012).** Some paradoxical results for the quadratically weighted kappa.
+  *Psychometrika*. Checked (abstract). Shows paradoxical properties of quadratic weighting and
+  recommends linear weights for a single agreement index. Support for reporting more than QWK.
+- No critique specific to medical grading found; the essay-scoring literature (e.g. Doewes et
+  al. 2023) argues against QWK as the *only* metric. Our point does not need one: the per-grade
+  tables show it directly, and the 1/25 weight explains it.
 
 ## 4. Why GG2 matters clinically
 
@@ -77,8 +84,26 @@ conclusion).
 - *For Iris:* agrees with our result that augmentation costs nothing on PANDA. They report
   overall metrics, not per-grade ones, so a per-subgroup cost of normalisation like ours would
   not have been visible there.
-- Not yet found: a study reporting a per-class or per-grade cost of stain normalisation. If
-  none exists, that is a gap our paper fills; search further before claiming it.
+- Searched twice (2026-12-19) for a study reporting a per-class or per-grade cost of stain
+  normalisation, in general and on PANDA: none found. Normalisation papers report overall
+  accuracy, AUC or kappa, or visual quality; one reports that Macenko is best on one Camelyon-17
+  split and about 10 points worse on another (arXiv 2510.06592), i.e. its effect is unstable,
+  but not per class. Safe wording for the paper: "to our knowledge, per-grade effects of stain
+  normalisation have not been reported". Search once more (PubMed, Google Scholar) before
+  submission.
+
+**Gustafsson FK, Rantalainen M (2024).** Evaluating computational pathology foundation models for
+prostate cancer grading under distribution shifts. arXiv 2410.06723 (preprint). Checked (main
+text read; supplementary numbers not yet).
+- PANDA, UNI and CONCH (and an ImageNet ResNet) with ABMIL, 20×; in-site QWK 0.888 (UNI-ABMIL).
+  Trained on Radboud, tested on Karolinska: QWK falls to 0.247 (UNI-ABMIL). No stain
+  normalisation or colour augmentation is mentioned; no per-grade results.
+- Conclusion: large, varied pretraining "does not guarantee" good downstream performance under
+  site shift; models are more sensitive to image shift than to label-distribution shift.
+- *For Iris:* the closest published work. It shows the same cross-site collapse with other
+  foundation models (our original Radboud models drop by 0.821 on Karolinska), and normalisation
+  is what we add: it cut our drop to 0.275, at the cost of Radboud GG2. Other encoder, other
+  folds, so compare the pattern, not the numbers.
 
 ## 6. PANDA
 
@@ -90,11 +115,43 @@ Checked (abstract).
 - To check in the full text: whether per-grade results are reported, and the split of the
   public data by patient (relevant to our leakage limits).
 
+## 7. Reporting guideline: TRIPOD+AI
+
+**Collins GS et al. (2024).** TRIPOD+AI statement: updated guidance for reporting clinical
+prediction models that use regression or machine learning methods. *BMJ* 385:e078378.
+Checked (checklist items quoted in published checklists).
+- **23a:** report performance estimates with confidence intervals, *including for any key
+  subgroups*; consider plots. Our per-grade and per-centre tables with CIs answer this.
+- **23b:** if examined, report heterogeneity of performance across clusters (centres). Our
+  per-centre results and the cross-centre tests answer this.
+- **25:** overall interpretation, including fairness of performance across groups.
+- To do before submission: fill in the full 27-item checklist for the paper.
+
+## 8. Other pathology foundation models (for the encoder limitation)
+
+| Model | Pretraining data | Public? |
+|---|---|---|
+| Hibou-B (ours) | about 1.1 M slides, HistAI, private | no |
+| UNI (Chen et al. 2024, *Nat Med*) | more than 100,000 slides, MGH, BWH, GTEx | mostly no |
+| CONCH (Lu et al. 2024, *Nat Med*) | about 21,000 in-house slides + 1.1 M PubMed image–caption pairs | partly |
+| Virchow (Vorontsov et al. 2024, *Nat Med*) | about 1.5 M slides, 17 tissue types, private | no |
+| Prov-GigaPath (Xu et al. 2024, *Nature*) | Providence health network, private; TCGA used only for testing | no |
+| Phikon (Filiot et al. 2023) | 6,093 TCGA slides | yes |
+
+Checked from search summaries and Gustafsson & Rantalainen; confirm each in its own paper.
+- *For Iris:* most leading encoders share our limit (private pretraining data), so it is a field
+  problem, not ours alone. If a reviewer asks, an encoder with public data (Phikon, TCGA) could
+  be compared; TCGA includes prostate slides, so check it does not include PANDA's centres.
+- **Neidlinger P et al. (2025).** Benchmarking foundation models as feature extractors for
+  weakly supervised computational pathology. *Nature Biomedical Engineering*,
+  doi:10.1038/s41551-025-01516-3; arXiv 2408.15823. Checked (abstract). 19 models, 13 cohorts:
+  CONCH best overall, Virchow2 close; data diversity mattered more than data volume. Hibou's
+  place in it to check.
+
 ## Still to do
 
-- Reporting guideline: TRIPOD+AI (Collins et al., *BMJ* 2024;385:e078378). Item 23b asks for
-  heterogeneity of performance across clusters such as centres, if examined. Read the full
-  checklist and map our report onto it.
-- A kappa/QWK reference for section 3.
-- Other pathology foundation models (UNI, Virchow, CONCH, Prov-GigaPath) and their pretraining
-  data, for the encoder limitation.
+- Read the full texts of the papers we will quote numbers from (Oakden-Rayner, D'Amour, Tellez,
+  Bulten, Gustafsson).
+- Cite the prostate guideline itself (EAU or NCCN) for section 4.
+- One more search for per-grade effects of stain normalisation before submission.
+- Fill in the TRIPOD+AI checklist.
