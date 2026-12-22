@@ -30,9 +30,13 @@ CONDITIONS = {
                          "trainhibouboth_s2/runs/20261212-2148_abmil"]),
 }
 SEEDS = [42, 1, 2]
-# experiment C, one training seed: each run holds models trained on one centre only
-CROSS = {"original": ("original", "crosscentre_hibou/runs/20261122-2220_crosscentre"),
-         "macenko": ("macenko", "crosscentre_stain/runs/20261125-0006_crosscentre")}
+# experiment C, seeds 42, 1 and 2: each run holds models trained on one centre only
+CROSS = {
+    "original": ("original", ["crosscentre_hibou/runs/20261122-2220_crosscentre", "crosscentre_hibou_s1/runs/20261222-1816_crosscentre",
+                              "crosscentre_hibou_s2/runs/20261222-2028_crosscentre"]),
+    "macenko": ("macenko", ["crosscentre_stain/runs/20261125-0006_crosscentre", "crosscentre_stain_s1/runs/20261222-1816_crosscentre",
+                            "crosscentre_stain_s2/runs/20261222-2029_crosscentre"]),
+}
 CENTRES = ["radboud", "karolinska"]
 
 
@@ -44,9 +48,12 @@ def model_sets():
         sets[name] = (feats, sum(per_seed, []))
         for seed, files in zip(SEEDS, per_seed):
             sets[f"{name}_seed{seed}"] = (feats, files)
-    for name, (feats, run) in CROSS.items():
+    for name, (feats, runs) in CROSS.items():
         for c in CENTRES:
-            sets[f"{name}_trained_on_{c}"] = (feats, [RK / run / f"train_{c}" / f"fold{k}" / "best.pt" for k in range(5)])
+            per_seed = [[RK / r / f"train_{c}" / f"fold{k}" / "best.pt" for k in range(5)] for r in runs]
+            sets[f"{name}_trained_on_{c}"] = (feats, sum(per_seed, []))
+            for seed, files in zip(SEEDS, per_seed):
+                sets[f"{name}_trained_on_{c}_seed{seed}"] = (feats, files)
     return sets
 
 

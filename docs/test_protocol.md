@@ -31,9 +31,10 @@ Grading from all tiles is reported as a secondary result.
 
 **Secondary models (planned now, so that testing them is not a fishing trip):**
 - Macenko normalisation, 3 seeds × 5 folds, graded on Macenko-normalised test features.
-- Stain augmentation and normalisation + augmentation, 3 seeds × 5 folds each (seeds pending),
+- Stain augmentation and normalisation + augmentation, 3 seeds × 5 folds each,
   reported descriptively only.
-- Cross-centre models (experiment C: trained on one centre, 5 folds), original and Macenko,
+- Cross-centre models (experiment C: trained on one centre, 3 seeds × 5 folds; one seed until
+  2026-12-22, changed before the freeze because single seeds had misled), original and Macenko,
   graded on the other centre's test slides and on their own centre's test slides.
 
 ## 3. Order of the steps (each step committed before the next one starts)
@@ -81,10 +82,11 @@ if that CI lies within ±0.03. Power is limited: with about 101 Radboud GG2 test
 loss is about 11 slides, so the CI may include zero even if the loss is real. A non-confirmation
 does not refute the development finding; it is reported as such.
 
-**Q3. Does normalisation keep its cross-centre gain?** (development: QWK drop −0.235 → −0.099
-testing on Radboud, −0.821 → −0.275 testing on Karolinska)
+**Q3. Does normalisation keep its cross-centre gain?** (development, mean of 3 seeds: QWK drop
+−0.209 → −0.099 testing on Radboud, −0.820 → −0.275 testing on Karolinska)
 On each centre's test slides: drop = QWK of the other centre's models − QWK of the own centre's
-models. **Confirmed if** the Macenko drop is smaller than the original drop in both directions,
+models, each the average of its 15 models (3 seeds × 5 folds). Each seed is also reported on its
+own. **Confirmed if** the Macenko drop is smaller than the original drop in both directions,
 with the paired bootstrap 95% CI of the difference excluding zero in both.
 
 Everything else (augmentation, normalisation + augmentation, per-grade changes other than those

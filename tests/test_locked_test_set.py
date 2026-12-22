@@ -58,7 +58,12 @@ def test_the_planned_models():
     s = locked.model_sets()
     assert len(s["original"][1]) == len(set(s["original"][1])) == 15
     assert s["augmentation"][0] == "original" and s["both"][0] == "macenko"
-    assert len(s) == 4 * 4 + 4
+    for m in ("original", "macenko"):
+        for c in locked.CENTRES:
+            files = s[f"{m}_trained_on_{c}"][1]
+            assert len(set(files)) == 15 and all(f"train_{c}" in str(f) for f in files)
+    assert len(s) == 4 * 4 + 4 * 4
+    assert len(locked.weight_files()) == 120
 
 
 def fake(n=400, lose=0.0):
