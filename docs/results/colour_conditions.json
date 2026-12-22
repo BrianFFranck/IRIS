@@ -1,0 +1,390 @@
+{
+ "slides": {
+  "radboud Benign": 822,
+  "radboud GG1": 724,
+  "radboud GG2": 574,
+  "radboud GG3": 786,
+  "radboud GG4": 653,
+  "radboud GG5": 827,
+  "karolinska Benign": 1635,
+  "karolinska GG1": 1542,
+  "karolinska GG2": 567,
+  "karolinska GG3": 269,
+  "karolinska GG4": 409,
+  "karolinska GG5": 213
+ },
+ "caught": {
+  "Original, radboud, Benign": [
+   755,
+   754,
+   755
+  ],
+  "Original, radboud, GG1": [
+   490,
+   511,
+   498
+  ],
+  "Original, radboud, GG2": [
+   374,
+   371,
+   364
+  ],
+  "Original, radboud, GG3": [
+   506,
+   489,
+   522
+  ],
+  "Original, radboud, GG4": [
+   376,
+   404,
+   425
+  ],
+  "Original, radboud, GG5": [
+   652,
+   634,
+   645
+  ],
+  "Macenko, radboud, Benign": [
+   751,
+   755,
+   760
+  ],
+  "Macenko, radboud, GG1": [
+   491,
+   498,
+   523
+  ],
+  "Macenko, radboud, GG2": [
+   345,
+   282,
+   292
+  ],
+  "Macenko, radboud, GG3": [
+   488,
+   469,
+   448
+  ],
+  "Macenko, radboud, GG4": [
+   377,
+   331,
+   344
+  ],
+  "Macenko, radboud, GG5": [
+   598,
+   609,
+   632
+  ],
+  "Augmentation, radboud, Benign": [
+   733,
+   759,
+   744
+  ],
+  "Augmentation, radboud, GG1": [
+   506,
+   536,
+   527
+  ],
+  "Augmentation, radboud, GG2": [
+   372,
+   333,
+   370
+  ],
+  "Augmentation, radboud, GG3": [
+   471,
+   493,
+   489
+  ],
+  "Augmentation, radboud, GG4": [
+   372,
+   389,
+   395
+  ],
+  "Augmentation, radboud, GG5": [
+   641,
+   628,
+   649
+  ],
+  "Both, radboud, Benign": [
+   754,
+   762,
+   741
+  ],
+  "Both, radboud, GG1": [
+   494,
+   493,
+   493
+  ],
+  "Both, radboud, GG2": [
+   370,
+   315,
+   321
+  ],
+  "Both, radboud, GG3": [
+   454,
+   487,
+   481
+  ],
+  "Both, radboud, GG4": [
+   351,
+   342,
+   362
+  ],
+  "Both, radboud, GG5": [
+   590,
+   588,
+   633
+  ],
+  "Original, karolinska, Benign": [
+   1563,
+   1559,
+   1556
+  ],
+  "Original, karolinska, GG1": [
+   1323,
+   1336,
+   1311
+  ],
+  "Original, karolinska, GG2": [
+   263,
+   250,
+   281
+  ],
+  "Original, karolinska, GG3": [
+   78,
+   78,
+   85
+  ],
+  "Original, karolinska, GG4": [
+   279,
+   282,
+   278
+  ],
+  "Original, karolinska, GG5": [
+   135,
+   120,
+   136
+  ],
+  "Macenko, karolinska, Benign": [
+   1551,
+   1562,
+   1566
+  ],
+  "Macenko, karolinska, GG1": [
+   1356,
+   1324,
+   1360
+  ],
+  "Macenko, karolinska, GG2": [
+   270,
+   256,
+   245
+  ],
+  "Macenko, karolinska, GG3": [
+   71,
+   75,
+   74
+  ],
+  "Macenko, karolinska, GG4": [
+   267,
+   280,
+   282
+  ],
+  "Macenko, karolinska, GG5": [
+   134,
+   147,
+   135
+  ],
+  "Augmentation, karolinska, Benign": [
+   1562,
+   1574,
+   1567
+  ],
+  "Augmentation, karolinska, GG1": [
+   1309,
+   1321,
+   1303
+  ],
+  "Augmentation, karolinska, GG2": [
+   281,
+   247,
+   287
+  ],
+  "Augmentation, karolinska, GG3": [
+   53,
+   88,
+   79
+  ],
+  "Augmentation, karolinska, GG4": [
+   287,
+   268,
+   265
+  ],
+  "Augmentation, karolinska, GG5": [
+   138,
+   133,
+   144
+  ],
+  "Both, karolinska, Benign": [
+   1567,
+   1575,
+   1554
+  ],
+  "Both, karolinska, GG1": [
+   1299,
+   1331,
+   1329
+  ],
+  "Both, karolinska, GG2": [
+   305,
+   264,
+   274
+  ],
+  "Both, karolinska, GG3": [
+   62,
+   94,
+   67
+  ],
+  "Both, karolinska, GG4": [
+   284,
+   273,
+   296
+  ],
+  "Both, karolinska, GG5": [
+   153,
+   130,
+   139
+  ]
+ },
+ "qwk": {
+  "Original, radboud": [
+   0.849391367773453,
+   0.8490377863564165,
+   0.8556307837043724
+  ],
+  "Macenko, radboud": [
+   0.8448439657883591,
+   0.8386962781447364,
+   0.844497095975765
+  ],
+  "Augmentation, radboud": [
+   0.8442197173550853,
+   0.8555525879472106,
+   0.850790025255739
+  ],
+  "Both, radboud": [
+   0.8425249059252613,
+   0.8420545192427472,
+   0.8446001195939327
+  ],
+  "Original, karolinska": [
+   0.8981798543853602,
+   0.8992883807928427,
+   0.8978420592740738
+  ],
+  "Macenko, karolinska": [
+   0.8970256966840697,
+   0.8983811655720579,
+   0.8981701971053874
+  ],
+  "Augmentation, karolinska": [
+   0.9042089278619251,
+   0.8963107602287493,
+   0.8972932953977754
+  ],
+  "Both, karolinska": [
+   0.8989225173693346,
+   0.8982947999052759,
+   0.8992678976481266
+  ]
+ },
+ "qwk_both_centres": {
+  "Original": [
+   0.8841801655343422,
+   0.8843838094253869,
+   0.8874044413785538
+  ],
+  "Macenko": [
+   0.8812292258399524,
+   0.8787423854026744,
+   0.8812808755110475
+  ],
+  "Augmentation": [
+   0.883505939053131,
+   0.8864858502097126,
+   0.8845424444474332
+  ],
+  "Both": [
+   0.8806460175017483,
+   0.8805797304842611,
+   0.8820627940232634
+  ]
+ },
+ "radboud_gg2_goes_to": {
+  "Original": [
+   11.333333333333334,
+   99.0,
+   369.6666666666667,
+   76.66666666666667,
+   9.0,
+   8.333333333333334
+  ],
+  "Macenko": [
+   11.666666666666666,
+   130.66666666666666,
+   306.3333333333333,
+   100.66666666666667,
+   14.333333333333334,
+   10.333333333333334
+  ],
+  "Augmentation": [
+   11.666666666666666,
+   110.66666666666667,
+   358.3333333333333,
+   76.33333333333333,
+   7.333333333333333,
+   9.666666666666666
+  ],
+  "Both": [
+   10.0,
+   113.0,
+   335.3333333333333,
+   93.66666666666667,
+   12.333333333333334,
+   9.666666666666666
+  ]
+ },
+ "cross_centre_within_cross": {
+  "Original, radboud": [
+   0.848889242084529,
+   0.6135297616051029
+  ],
+  "Original, karolinska": [
+   0.8967081335666965,
+   0.07588889105991936
+  ],
+  "Macenko, radboud": [
+   0.8356749833790555,
+   0.7363347177949351
+  ],
+  "Macenko, karolinska": [
+   0.9048147343708762,
+   0.6294753394205107
+  ],
+  "Augmentation, radboud": [
+   0.8413507833961476,
+   0.6940281589515012
+  ],
+  "Augmentation, karolinska": [
+   0.9003354250589802,
+   0.2465421122685959
+  ],
+  "Both, radboud": [
+   0.8358387915680899,
+   0.7477307789673255
+  ],
+  "Both, karolinska": [
+   0.9024382691248869,
+   0.6350683378298079
+  ]
+ }
+}

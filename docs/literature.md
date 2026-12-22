@@ -32,9 +32,10 @@ applied to chest radiographs in under-served patient populations. *Nature Medici
   under-served groups.
 - Matters Arising (Bernhardt, Jones, Glocker 2022) points out that test data split at random
   carry the same bias as training data, which makes disparities hard to interpret.
-- *For Iris:* the closest clinical analogue: our loss is a GG2 slide called GG1, which is an
-  under-grading, not a random error. The critique also fits our test set, split per slide from
-  the same two centres.
+- *For Iris:* a clinical parallel, but only a partial one. Corrected 2026-12-22: the GG2 slides
+  that Macenko loses go in both directions (on average 32 more below GG2 and 31 more above it,
+  `docs/results/colour_conditions.md`), so the loss is not only under-grading. The critique also
+  fits our test set, split per slide from the same two centres.
 
 ## 2. Training randomness changes subgroup results while the overall score stays the same
 
@@ -70,7 +71,8 @@ machine learning. *JMLR* 23(226):1–61; arXiv 2011.03395. Checked (Google Resea
 - Active surveillance is the preferred first option for GG1 without other intermediate-risk
   features; guidelines admit GG2 only in selected low-volume, low-PSA patients, and some
   authors argue against routine surveillance for GG2. So a GG2 biopsy called GG1 can move a
-  patient toward surveillance. Checked (two 2023 reviews; see links).
+  patient toward surveillance, and one called GG3 or higher toward stronger treatment. Our
+  normalised models make both errors more often. Checked (two 2023 reviews; see links).
 - To do: cite the guideline itself (EAU or NCCN, current version) rather than reviews.
 
 ## 5. Stain normalisation and augmentation
