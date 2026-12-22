@@ -24,6 +24,7 @@ Usage:
   python scripts/08_cross_centre.py --epochs 1 --folds 0    # quick test
   python scripts/08_cross_centre.py --norm centre           # with per-centre feature rescaling
   python scripts/08_cross_centre.py --aug-features data/features_aug   # with stain augmentation (training slides only)
+  python scripts/08_cross_centre.py --seed 1                # another training seed, same folds
 """
 import argparse
 import json
@@ -98,11 +99,15 @@ def main():
     ap.add_argument("--norm", choices=["none", "centre"], default="none")
     ap.add_argument("--aug-features", type=Path, default=None,
                     help="stain augmentation: folder of recoloured bags; used for TRAINING slides only")
+    ap.add_argument("--seed", type=int, default=None,
+                    help="training seed (model start weights, slide order, dropout); the folds stay the same. Default: 42 as always")
     args = ap.parse_args()
 
     cfg = TrainConfig()
     if args.epochs:
         cfg.epochs = args.epochs
+    if args.seed is not None:
+        cfg.seed = args.seed
     cfg.feat_dim = int(torch.load(next(PATHS.features.glob("*.pt")), weights_only=True)["features"].shape[1])
     df = pd.read_csv(PATHS.splits)                      # development slides only: the test set stays locked
     folds = args.folds if args.folds is not None else range(cfg.n_folds)
@@ -118,12 +123,14 @@ def main():
             train_ds = BagDataset(own[own.fold != k], PATHS.features, norm=norm, aug_dir=args.aug_features)
             val_ds = BagDataset(own[own.fold == k], PATHS.features, norm=norm)
             print(f"\n=== train on {centre}, fold {k}: {len(train_ds)} train / {len(val_ds)} val slides")
+            if args.seed is not None:
+                torch.manual_seed(cfg.seed + k)    # new start weights too (default runs keep their old behaviour)
             model = MODELS["abmil"](feat_dim=cfg.feat_dim, hidden_dim=cfg.hidden_dim,
                                     n_classes=cfg.n_classes, dropout=cfg.dropout)
             train_fold(model, train_ds, val_ds, cfg, out, device=args.device)
 
     # 2) for each test centre and fold: within vs cross, on the same slides
-    results = {"feat_dim": cfg.feat_dim, "epochs": cfg.epochs, "norm": args.norm,
+    results = {"feat_dim": cfg.feat_dim, "epochs": cfg.epochs, "seed": cfg.seed, "norm": args.norm,
                "stain_augmentation": bool(args.aug_features), "folds": {}}
     for test_c in CENTRES:
         other = [c for c in CENTRES if c != test_c][0]
