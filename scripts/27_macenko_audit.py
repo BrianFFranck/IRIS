@@ -113,7 +113,7 @@ def audit_par_bags(par_dir: Path, out_path: Path | None):
     return res
 
 
-def audit_panda_bags(bag_dirs: list[Path], splits_path: Path, workers: int, out_path: Path | None):
+def audit_panda_bags(bag_dirs: list[Path], splits_path: Path, workers: int, out_path: Path | None, min_slides: int = 0):
     bag_map = {}
     for d in bag_dirs:
         for p in d.glob("*.pt"):
@@ -124,26 +124,35 @@ def audit_panda_bags(bag_dirs: list[Path], splits_path: Path, workers: int, out_
         for r in df.itertuples()
         if r.image_id in bag_map and (PATHS.images / f"{r.image_id}.tiff").exists()
     ]
+    if len(items) < min_slides:
+        raise SystemExit(f"STOP: found {len(items)} PANDA slides, expected at least {min_slides}")
     print(f"Auditing {len(items)} PANDA 20x development slides ({workers} workers)...", flush=True)
     with ProcessPoolExecutor(max_workers=workers) as ex:
         rows = list(ex.map(_audit_panda_one, items, chunksize=16))
     res = pd.DataFrame(rows)
-    ok = res[res.status == "ok"]
-    wrap = ok[(ok.angle_span > np.pi) | (ok.deg_he < 5.0) | (ok.applied_max_h > 10.0) | (ok.applied_max_e > 10.0)]
-    fb = ok[ok.fallback]
-    e_only = int(((fb.cos_e < stain.MIN_COS) & (fb.cos_h >= stain.MIN_COS)).sum())
-    h_only = int(((fb.cos_h < stain.MIN_COS) & (fb.cos_e >= stain.MIN_COS)).sum())
-    both_bad = int(((fb.cos_h < stain.MIN_COS) & (fb.cos_e < stain.MIN_COS)).sum())
-    print(f"Checked: {len(res)} (ok={len(ok)}, non-ok={len(res) - len(ok)})")
-    print(f"Fallback: {len(fb)} ({len(fb) / max(len(ok), 1):.1%}) — eosin only: {e_only}, haematoxylin only: {h_only}, both: {both_bad}")
-    print(f"Non-fallback deg_he min={ok[~ok.fallback].deg_he.min():.2f}, median={ok[~ok.fallback].deg_he.median():.2f} | "
-          f"applied_max_h max={ok.applied_max_h.max():.2f}, applied_max_e max={ok.applied_max_e.max():.2f} | "
-          f"min margin_to_pi={ok.margin_to_pi.min():.3f} rad")
-    print(f"Wraparound/degenerate hits: {len(wrap)} (silent non-fallback: {int((~wrap.fallback).sum())})")
     if out_path:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         res.to_csv(out_path, index=False)
-        print(f"Saved {out_path}")
+        print(f"Saved {out_path}", flush=True)
+    ok = res[res.status == "ok"].copy()
+    if len(ok):
+        fb_mask = ok.fallback.astype(bool)
+        wrap = ok[(ok.angle_span > np.pi) | (ok.deg_he < 5.0) | (ok.applied_max_h > 10.0) | (ok.applied_max_e > 10.0)]
+        wrap_fb = wrap.fallback.astype(bool)
+        fb = ok[fb_mask]
+        e_only = int(((fb.cos_e < stain.MIN_COS) & (fb.cos_h >= stain.MIN_COS)).sum())
+        h_only = int(((fb.cos_h < stain.MIN_COS) & (fb.cos_e >= stain.MIN_COS)).sum())
+        both_bad = int(((fb.cos_h < stain.MIN_COS) & (fb.cos_e < stain.MIN_COS)).sum())
+        non_fb = ok[~fb_mask]
+        print(f"Checked: {len(res)} (ok={len(ok)}, non-ok={len(res) - len(ok)})")
+        print(f"Fallback: {len(fb)} ({len(fb) / len(ok):.1%}) — eosin only: {e_only}, haematoxylin only: {h_only}, both: {both_bad}")
+        if len(non_fb):
+            print(f"Non-fallback deg_he min={non_fb.deg_he.min():.2f}, median={non_fb.deg_he.median():.2f} | "
+                  f"applied_max_h max={ok.applied_max_h.max():.2f}, applied_max_e max={ok.applied_max_e.max():.2f} | "
+                  f"min margin_to_pi={ok.margin_to_pi.min():.3f} rad")
+        print(f"Wraparound/degenerate hits: {len(wrap)} (silent non-fallback: {int((~wrap_fb).sum())})")
+    else:
+        print(f"Checked: {len(res)} (ok=0, non-ok={len(res)})")
     return res
 
 
@@ -187,12 +196,13 @@ def main():
     ap.add_argument("--splits", type=Path, default=ROOT / "kaggle" / "splits" / "splits.csv")
     ap.add_argument("--par-urls", nargs="+", help="PAR slide URLs to download, audit and delete")
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--min-slides", type=int, default=0, help="abort if fewer than this many PANDA slides are found")
     ap.add_argument("--out", type=Path)
     args = ap.parse_args()
     if args.par_bags:
         audit_par_bags(args.par_bags, args.out)
     elif args.panda_bags:
-        audit_panda_bags(args.panda_bags, args.splits, args.workers, args.out)
+        audit_panda_bags(args.panda_bags, args.splits, args.workers, args.out, args.min_slides)
     elif args.par_urls:
         audit_par_urls(args.par_urls, args.out)
     else:

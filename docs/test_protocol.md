@@ -48,7 +48,8 @@ grade is read.
 ## 3. Order of the steps (each step committed before the next one starts)
 
 1. Freeze this protocol (no open choice left).
-2. All planned training runs finished and checked.
+2. All planned training runs finished and checked. Separate exploratory experiments (such as
+   class-weighted cross-entropy) are outside this protocol and cannot change the primary model.
 3. **Lock file:** the git commit of the code, and the SHA-256 of this protocol, of every model
    weight file (`best.pt`) used above and of the development slide embeddings used for the twin
    analysis, committed to the repository. After it, nothing in `iris/`, `scripts/`,
