@@ -2,7 +2,8 @@
 
 Status: **draft, not yet frozen.** Written before the test set is opened. Once frozen, this file is
 committed together with the lock file of step 3 below, and nothing in it changes afterwards; any
-analysis not listed here is reported as post hoc. Open choices would be marked **[DECIDE]**; none are left.
+analysis not listed here is reported as post hoc. An open choice is marked with DECIDE in square
+brackets, and the lock script refuses to run while one is left; none are left now.
 
 ## 1. The test set
 
@@ -29,6 +30,13 @@ also reported separately, to show how far the seeds land apart on the test slide
 **Grading:** the frozen fragment rule (`iris.data.tiling.tiles_to_grade`, methods section 2).
 Grading from all tiles is reported as a secondary result.
 
+**Slides without tissue tiles** (written down 2026-12-27; the scripts already worked this way): a
+slide on which the tissue mask finds no tile has no features and cannot be graded. It is left out of
+every analysis, and the number of such slides and their ids are reported with the results. One of the
+9,022 development slides was like this. If there are more than 5 test slides without features, the
+prediction script stops, because something has probably gone wrong. The reason is found before any
+grade is read.
+
 **Secondary models (planned now, so that testing them is not a fishing trip):**
 - Macenko normalisation, 3 seeds × 5 folds, graded on Macenko-normalised test features.
 - Stain augmentation and normalisation + augmentation, 3 seeds × 5 folds each,
@@ -39,12 +47,18 @@ Grading from all tiles is reported as a secondary result.
 
 ## 3. Order of the steps (each step committed before the next one starts)
 
-1. Freeze this protocol (no [DECIDE] left).
+1. Freeze this protocol (no open choice left).
 2. All planned training runs finished and checked.
-3. **Lock file:** the git commit of the code, and the SHA-256 of this protocol and of every model
-   weight file (`best.pt`) used above, committed to the repository.
+3. **Lock file:** the git commit of the code, and the SHA-256 of this protocol, of every model
+   weight file (`best.pt`) used above and of the development slide embeddings used for the twin
+   analysis, committed to the repository. After it, nothing in `iris/`, `scripts/`,
+   `kaggle/test_features/` or `kaggle/splits/` may change; the later scripts check this.
 4. Tile the test slides and compute their features (original and Macenko), with the frozen
-   settings. Tiling and features never read the labels.
+   settings. Tiling and features never read the labels. First, in the same run, 6 development slides
+   (3 per centre) are tiled and encoded again and compared with the features the models were trained
+   on: same tiles, and a cosine similarity of at least 0.999 for every tile. If one differs, the run
+   stops before any test slide is opened. The Hibou-B version is pinned in `iris/features.py`, and
+   the software versions are saved with the output.
 5. Grade the test slides with every model above, and compute each test slide's twin in
    development (section 5, leakage check). The prediction files and the twin list are written
    from the slide images only, then hashed and committed **before** any label is read.
@@ -73,20 +87,24 @@ Karolinska 46.7%.
 
 ## 5. Confirmatory questions (secondary, each with its own criterion)
 
-**Q2. Does stain normalisation lose Radboud GG2 while QWK stays the same?** (development: about
-63 of 574 slides, 11 percentage points, with QWK almost unchanged)
+**Q2. Does stain normalisation lose Radboud GG2 while QWK stays similar?** (development: about
+63 of 574 slides, 11 percentage points, with Radboud QWK 0.851 vs 0.843)
 Macenko ensemble against the primary model on the same slides: change in Radboud GG2 sensitivity
 with a paired bootstrap 95% CI, and the exact McNemar test. **Confirmed if** the whole CI is below
-zero. The QWK change (paired bootstrap 95% CI) is reported next to it: "QWK hides the loss" holds
-if that CI lies within ±0.03. Power is limited: with about 101 Radboud GG2 test slides, an 11-point
-loss is about 11 slides, so the CI may include zero even if the loss is real. A non-confirmation
-does not refute the development finding; it is reported as such.
+zero. The paired bootstrap 95% CI of the **Radboud QWK** change (and of the all-slides QWK change)
+is reported next to it, without a pass/fail criterion (updated 2026-12-27): with about 775 Radboud
+test slides, the 95% CI of a QWK difference is already about ±0.03 wide on its own, so an earlier
+±0.03 equivalence rule passed in only about 1 in 10 simulated draws of 775 development slides even
+when the effect was present. *Power for the GG2 loss is also limited:* with about 101 Radboud GG2
+test slides, an 11-point loss is about 11 slides (confirmed in about half of single-run simulated
+draws; the 15-model ensembles should be somewhat steadier). A non-confirmation does not refute the
+development finding; it is reported as such.
 
 **Q3. Does normalisation keep its cross-centre gain?** (development, mean of 3 seeds: QWK drop
 −0.209 → −0.099 testing on Radboud, −0.820 → −0.275 testing on Karolinska)
 On each centre's test slides: drop = QWK of the other centre's models − QWK of the own centre's
-models, each the average of its 15 models (3 seeds × 5 folds). Each seed is also reported on its
-own. **Confirmed if** the Macenko drop is smaller than the original drop in both directions,
+models, each the average of its 15 models (3 seeds × 5 folds). Each seed's own drops (5 models
+each) are also reported, as point estimates outside the criterion. **Confirmed if** the Macenko drop is smaller than the original drop in both directions,
 with the paired bootstrap 95% CI of the difference excluding zero in both.
 
 Everything else (augmentation, normalisation + augmentation, per-grade changes other than those

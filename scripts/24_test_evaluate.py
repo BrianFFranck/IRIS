@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 from iris.config import ROOT
-from iris.locked import CENTRES, PREDICTIONS, SEEDS, read_test_labels
+from iris.locked import CENTRES, PREDICTIONS, SEEDS, model_sets, read_test_labels, test_slides
 
 
 def _script(name):
@@ -30,7 +30,6 @@ compare, tables, leakage = _script("12_compare_runs.py"), _script("20_condition_
 N_BOOT, SEED = 2000, 42
 NEEDED = {"all": 0.855, "radboud": 0.821, "karolinska": 0.868}        # success criterion, fixed 2026-12-10
 CLOSE = {"radboud": 0.960, "karolinska": 0.914}                       # close-twin cuts, fixed 2026-11-23
-MARGIN = 0.03
 
 
 def boot(n, stat):
@@ -54,7 +53,7 @@ def primary(d, col="original|fragments"):
 
 
 def q2(d, a="original|fragments", b="macenko|fragments"):
-    """Section 5, Q2: change in Radboud GG2 sensitivity (Macenko minus original), and in QWK."""
+    """Section 5, Q2: change in Radboud GG2 sensitivity (Macenko minus original), and QWK changes reported next to it."""
     r = d[d.centre == "radboud"]
     g = r[r.y == 2]
     ha, hb = (g[a] == 2).values, (g[b] == 2).values
@@ -67,13 +66,14 @@ def q2(d, a="original|fragments", b="macenko|fragments"):
     for where, h in (("radboud", r), ("all", d)):
         y, pa, pb = h.y.values, h[a].values, h[b].values
         qci = boot(len(y), lambda i: compare.fast_qwk(y[i], pb[i]) - compare.fast_qwk(y[i], pa[i]))
-        out["qwk_change"][where] = {"change": float(compare.fast_qwk(y, pb) - compare.fast_qwk(y, pa)), "ci95": qci,
-                                    "within_margin": bool(-MARGIN < qci[0] and qci[1] < MARGIN)}
+        out["qwk_change"][where] = {"change": float(compare.fast_qwk(y, pb) - compare.fast_qwk(y, pa)), "ci95": qci}
     return out
 
 
 def q3(d):
-    """Section 5, Q3: drop = other centre's models minus own centre's models, original against Macenko."""
+    """Section 5, Q3: drop = other centre's models minus own centre's models, original against Macenko.
+
+    Judged on the 15-model ensembles; each seed's own 5 models are reported as point estimates."""
     out = {}
     for c in CENTRES:
         other = [o for o in CENTRES if o != c][0]
@@ -86,7 +86,11 @@ def q3(d):
         every = np.arange(len(y))
         ci = boot(len(y), lambda i: drop("macenko", i) - drop("original", i))
         out[c] = {"original_drop": float(drop("original", every)), "macenko_drop": float(drop("macenko", every)),
-                  "gain": float(drop("macenko", every) - drop("original", every)), "gain_ci95": ci, "met": bool(ci[0] > 0)}
+                  "gain": float(drop("macenko", every) - drop("original", every)), "gain_ci95": ci, "met": bool(ci[0] > 0), "per_seed": {}}
+        for s in SEEDS:
+            q = {(m, t): compare.fast_qwk(y, g[f"{m}_trained_on_{t}_seed{s}|fragments"].values) for m, t in p}
+            a, b = (float(q[m, other] - q[m, c]) for m in ("original", "macenko"))
+            out[c]["per_seed"][str(s)] = {"original_drop": a, "macenko_drop": b, "gain": b - a}
     out["confirmed"] = all(out[c]["met"] for c in CENTRES)
     return out
 
@@ -122,6 +126,23 @@ def evaluate(d):
     return res
 
 
+def check_predictions(d, twins, expected=None):
+    """Stop if a prediction is missing or not a grade. Runs BEFORE the grades are read: they are read once,
+    so a hole in the files must not come to light afterwards."""
+    columns = [f"{name}|{rule}" for name in model_sets() for rule in ("fragments", "all_tiles")]
+    missing = [c for c in columns if c not in d]
+    if missing:
+        raise SystemExit(f"STOP: {len(missing)} prediction columns missing, e.g. {missing[0]}")
+    if "centre" not in d or d["centre"].isna().any() or not set(d["centre"]) <= set(CENTRES):
+        raise SystemExit("STOP: missing or unknown centre in grades.csv")
+    if not d.index.is_unique or not d[columns].isin(range(6)).all(axis=None):
+        raise SystemExit("STOP: a slide is listed twice, or a prediction is not a grade from 0 to 5")
+    if not twins.index.is_unique or set(twins.index) != set(d.index) or twins.similarity.isna().any():
+        raise SystemExit("STOP: the twin list does not match the graded slides")
+    if expected is not None and set(d.index) != set(expected):
+        raise SystemExit("STOP: the graded slides are not the test slides (minus those without tissue tiles)")
+
+
 def report(res, title):
     yes = lambda b: "**yes**" if b else "**no**"
     ci = lambda c: f"{c[0]:+.3f} to {c[1]:+.3f}"
@@ -136,14 +157,18 @@ def report(res, title):
         md += [tables.markdown("Primary", w, P[w]),
                f"GG2 called GG2 {b['gg2_caught']}/{b['n_gg2']}, GG2 called GG1 {b['gg2_called_gg1']}, GG1 called GG2 {b['gg1_called_gg2']}/{b['n_gg1']}.", ""]
     a = res["q2"]
-    md += ["## Q2: does Macenko lose Radboud GG2 while QWK stays the same?", "",
+    md += ["## Q2: does Macenko lose Radboud GG2 while QWK stays similar?", "",
            f"GG2 caught: original {a['original_caught']}, Macenko {a['macenko_caught']} of {a['gg2_slides']}. Change {100 * a['change']:+.1f} pp "
            f"(95% CI {100 * a['change_ci95'][0]:+.1f} to {100 * a['change_ci95'][1]:+.1f}); McNemar p = {a['mcnemar_p']:.3f}. Confirmed: {yes(a['confirmed'])}.", ""]
-    md += [f"QWK change, {w}: {v['change']:+.3f} ({ci(v['ci95'])}); inside ±{MARGIN}: {yes(v['within_margin'])}." for w, v in a["qwk_change"].items()]
+    md += [f"QWK change, {w}: {v['change']:+.3f} (95% CI {ci(v['ci95'])}, reported only)." for w, v in a["qwk_change"].items()]
     md += ["", "## Q3: does Macenko keep the gain between centres?", "", "| Tested on | original drop | Macenko drop | gain (95% CI) | met |", "|---|---|---|---|---|"]
     md += [f"| {c} | {v['original_drop']:+.3f} | {v['macenko_drop']:+.3f} | {v['gain']:+.3f} ({ci(v['gain_ci95'])}) | {yes(v['met'])} |"
            for c, v in ((c, res["q3"][c]) for c in CENTRES)]
-    md += ["", f"Confirmed (both centres): {yes(res['q3']['confirmed'])}", "", "## Descriptive: look-alike slides in development", "",
+    md += ["", f"Confirmed (both centres): {yes(res['q3']['confirmed'])}", "", "Each training seed on its own (5 models each, not part of the criterion):", "",
+           "| Tested on | seed | original drop | Macenko drop | gain |", "|---|---|---|---|---|"]
+    md += [f"| {c} | {s} | {v['original_drop']:+.3f} | {v['macenko_drop']:+.3f} | {v['gain']:+.3f} |"
+           for c in CENTRES for s, v in res["q3"][c]["per_seed"].items()]
+    md += ["", "## Descriptive: look-alike slides in development", "",
            "| Centre | close twin / rest | QWK close | QWK rest | within-grade accuracy gap (95% CI) |", "|---|---|---|---|---|"]
     f3 = lambda v: "–" if v is None else f"{v:.3f}"
     for c in CENTRES:
@@ -165,19 +190,27 @@ def main():
     args = ap.parse_args()
     if args.rehearsal:
         folder = out = ROOT / "runs" / "test_rehearsal"
+    else:
+        folder, out = PREDICTIONS, ROOT / "docs"
+        if (out / "test_results.json").exists():
+            raise SystemExit("STOP: the test set was already evaluated. It is read once.")
+        if not (folder / "hashes.json").exists():
+            raise SystemExit("STOP: no predictions yet (scripts/23_test_predict.py).")
+    d = pd.read_csv(folder / "grades.csv").set_index("image_id")
+    twins = pd.read_csv(folder / "twins.csv").set_index("image_id")
+    no_tiles = json.loads((folder / "hashes.json").read_text())["slides_without_tiles"]
+    check_predictions(d, twins, None if args.rehearsal else set(test_slides().image_id) - set(no_tiles))
+    d["similarity"] = twins.similarity
+    if args.rehearsal:
         y = pd.read_csv(ROOT / "kaggle" / "splits" / "splits.csv").set_index("image_id").isup_grade
         title = "REHEARSAL on development slides the models trained on: the numbers mean nothing"
     else:
-        folder, out, title = PREDICTIONS, ROOT / "docs", "Locked test set: results"
-        if (out / "test_results.json").exists():
-            raise SystemExit("STOP: the test set was already evaluated. It is read once.")
+        title = "Locked test set: results"
         y = read_test_labels()
-    d = pd.read_csv(folder / "grades.csv").set_index("image_id")
-    d["similarity"] = pd.read_csv(folder / "twins.csv").set_index("image_id").similarity
     d["y"] = y.loc[d.index]
-    assert d.y.isin(range(6)).all() and all(f"original_seed{s}|fragments" in d for s in SEEDS)
+    assert d.y.isin(range(6)).all()
     res = evaluate(d)
-    res["slides_without_tiles"] = json.loads((folder / "hashes.json").read_text())["slides_without_tiles"]
+    res["slides_without_tiles"] = no_tiles
     (out / "test_results.json").write_text(json.dumps(res, indent=1))
     (out / "test_results.md").write_text(report(res, title))
     print((out / "test_results.md").read_text())

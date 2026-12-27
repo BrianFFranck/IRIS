@@ -17,6 +17,8 @@ LOCK = ROOT / "docs" / "test_lock.json"
 TEST_SPLIT = ROOT / "kaggle" / "splits" / "test_split.csv"
 PREDICTIONS = ROOT / "docs" / "test_predictions"        # grades.csv, twins.csv, hashes.json (committed)
 RK = ROOT / "runs_kaggle"
+EMBEDDINGS = RK / "slide_embeddings" / "slide_embeddings.npz"    # mean features of the development slides (twins)
+LOCKED_CODE = ["iris", "scripts", "kaggle/test_features", "kaggle/splits"]     # must not change after the lock
 
 # condition -> (which features it is graded on, its runs with training seeds 42, 1 and 2)
 CONDITIONS = {
@@ -76,7 +78,7 @@ def committed(path):
 
 
 def check_lock():
-    """Stop unless the lock file is committed and protocol, weights and code are still the locked ones."""
+    """Stop unless the lock file is committed and protocol, weights, embeddings and code are still the locked ones."""
     if not LOCK.exists() or not committed(LOCK):
         raise SystemExit("STOP: no committed lock file (docs/test_lock.json). The protocol is not frozen yet: the test set stays closed.")
     lock = json.loads(LOCK.read_text())
@@ -85,8 +87,10 @@ def check_lock():
     changed = [f for f, h in lock["weights_sha256"].items() if not (ROOT / f).exists() or sha256(ROOT / f) != h]
     if changed or set(lock["weights_sha256"]) != {str(f.relative_to(ROOT)) for f in weight_files()}:
         raise SystemExit(f"STOP: the model weights are not the locked ones: {changed[:3]}")
-    if git("diff", "--quiet", lock["code_commit"], "--", "iris", "scripts").returncode != 0:
-        raise SystemExit("STOP: code in iris/ or scripts/ changed after the lock.")
+    if not EMBEDDINGS.exists() or sha256(EMBEDDINGS) != lock["embeddings_sha256"]:
+        raise SystemExit("STOP: slide_embeddings.npz (used to find the twins) is not the locked one.")
+    if git("diff", "--quiet", lock["code_commit"], "--", *LOCKED_CODE).returncode != 0:
+        raise SystemExit(f"STOP: something in {', '.join(LOCKED_CODE)} changed after the lock.")
     return lock
 
 

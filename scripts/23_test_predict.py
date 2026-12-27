@@ -22,10 +22,9 @@ import torch
 
 from iris.config import ROOT, TrainConfig
 from iris.data.tiling import tiles_to_grade
-from iris.locked import CENTRES, PREDICTIONS, check_lock, model_sets, sha256, test_slides
+from iris.locked import CENTRES, EMBEDDINGS, PREDICTIONS, check_lock, model_sets, sha256, test_slides
 from iris.models import MODELS
 
-EMBEDDINGS = ROOT / "runs_kaggle" / "slide_embeddings" / "slide_embeddings.npz"
 DEV_SPLITS = ROOT / "kaggle" / "splits" / "splits.csv"
 STEP = 256                       # PANDA 20x: tiles are 256 level-0 pixels apart
 
@@ -77,7 +76,7 @@ def main():
     slides = slides.reset_index(drop=True)
     have = np.array([all((d / f"{i}.pt").exists() for d in dirs.values()) for i in slides.image_id])
     no_tiles = slides[~have].image_id.tolist()
-    if len(no_tiles) > 5:                  # one of 9,022 development slides had no tissue tiles
+    if len(no_tiles) > 5:                  # protocol, section 2; 1 of the 9,022 development slides had no tissue tiles
         raise SystemExit(f"STOP: {len(no_tiles)} slides have no features; were all the features downloaded?")
     print(f"{len(slides)} slides, {len(no_tiles)} without tissue tiles")
     slides = slides[have].reset_index(drop=True)

@@ -8,6 +8,7 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
+import torch
 
 from iris import locked
 from iris.config import ROOT
@@ -21,6 +22,8 @@ def script(name):
 
 
 ev = script("24_test_evaluate.py")
+lock_script = script("22_test_lock.py")
+drift = script("26_feature_drift.py")
 
 
 @pytest.fixture
@@ -48,6 +51,41 @@ def test_labels_stay_closed_until_predictions_are_committed(tmp_path, monkeypatc
     monkeypatch.setattr(locked, "committed", lambda p: True)
     with pytest.raises(SystemExit, match="changed after"):
         locked.read_test_labels()
+
+
+def test_the_lock_notices_every_kind_of_change(tmp_path, monkeypatch, no_reading):
+    """Protocol, weights, embeddings and code: changing any one of them after the lock stops everything."""
+    files = {n: tmp_path / n for n in ("protocol", "best.pt", "emb.npz")}
+    for f in files.values():
+        f.write_text("as locked")
+    h = locked.sha256(files["protocol"])
+    lock = tmp_path / "lock.json"
+    lock.write_text(json.dumps({"protocol_sha256": h, "embeddings_sha256": h, "weights_sha256": {"best.pt": h}, "code_commit": "abc"}))
+    calls = []
+
+    class Same:
+        returncode = 0
+    for name, value in {"ROOT": tmp_path, "LOCK": lock, "PROTOCOL": files["protocol"], "EMBEDDINGS": files["emb.npz"],
+                        "weight_files": lambda: [files["best.pt"]], "committed": lambda p: True,
+                        "git": lambda *a: calls.append(a) or Same}.items():
+        monkeypatch.setattr(locked, name, value)
+    locked.check_lock()
+    assert {"iris", "scripts", "kaggle/test_features", "kaggle/splits"} <= set(calls[0])
+    for name, message in (("protocol", "after it was frozen"), ("best.pt", "weights"), ("emb.npz", "embeddings")):
+        files[name].write_text("changed")
+        with pytest.raises(SystemExit, match=message):
+            locked.check_lock()
+        files[name].write_text("as locked")
+    monkeypatch.setattr(Same, "returncode", 1)
+    with pytest.raises(SystemExit, match="changed after the lock"):
+        locked.check_lock()
+
+
+def test_open_choices_block_the_freeze():
+    frozen = "# Locked test set: evaluation protocol\n\nStatus: frozen on 2027-01-01.\n"
+    assert lock_script.protocol_problems(frozen) == []
+    assert "1 open choice" in lock_script.protocol_problems(frozen + "Margin: **[DECIDE]** 0.03 or 0.05")[0]
+    assert len(lock_script.protocol_problems(frozen.replace("protocol\n", "protocol (DRAFT)\n"))) == 1
 
 
 def test_test_slides_carry_no_grade():
@@ -84,6 +122,42 @@ def test_q2_finds_a_loss_and_only_a_loss():
     assert not ev.q2(fake(lose=0.0))["confirmed"]
 
 
+def predictions(n=12):
+    d = pd.DataFrame({"centre": ["radboud", "karolinska"] * (n // 2),
+                      **{f"{m}|{r}": [i % 6 for i in range(n)] for m in locked.model_sets() for r in ("fragments", "all_tiles")}},
+                     index=[f"s{i}" for i in range(n)])
+    return d, pd.DataFrame({"similarity": 0.5}, index=d.index)
+
+
+def test_incomplete_predictions_are_caught_before_the_grades_are_read():
+    d, t = predictions()
+    ev.check_predictions(d, t, d.index)
+    with pytest.raises(SystemExit, match="columns missing"):
+        ev.check_predictions(d.drop(columns="macenko_trained_on_radboud_seed2|fragments"), t)
+    with pytest.raises(SystemExit, match="centre"):
+        ev.check_predictions(d.drop(columns="centre"), t)
+    with pytest.raises(SystemExit, match="centre"):
+        ev.check_predictions(d.assign(centre="unknown"), t)
+    with pytest.raises(SystemExit, match="not the test slides"):
+        ev.check_predictions(d, t, [*d.index, "another"])
+    with pytest.raises(SystemExit, match="twin list"):
+        ev.check_predictions(d, t.iloc[1:])
+    d.iloc[3, 5] = np.nan
+    with pytest.raises(SystemExit, match="not a grade"):
+        ev.check_predictions(d, t)
+
+
+def test_feature_drift_is_noticed():
+    old = {"features": torch.randn(20, 768).half(), "coords": torch.arange(40).reshape(20, 2)}
+    noise = {**old, "features": old["features"] + 1e-3 * torch.randn(20, 768).half()}
+    assert drift.compare(old, old)["ok"] and drift.compare(noise, old)["ok"]
+    one_tile = {**old, "features": old["features"].clone()}
+    one_tile["features"][7] = torch.randn(768).half()
+    assert not drift.compare(one_tile, old)["ok"]
+    assert not drift.compare({**old, "coords": old["coords"] + 1}, old)["ok"]
+    assert not drift.compare({**old, "features": old["features"] * float("nan")}, old)["ok"]
+
+
 def test_primary_criterion_needs_every_centre():
     d = fake()
     assert ev.primary(d)["success"]
@@ -117,10 +191,15 @@ def test_known_development_results():
     parts = []
     for c, other in (("radboud", "karolinska"), ("karolinska", "radboud")):
         t = {"centre": c}
-        for m, run in (("original", "crosscentre_hibou/runs/20261122-2220_crosscentre"), ("macenko", "crosscentre_stain/runs/20261125-0006_crosscentre")):
-            x = json.load(open(rk / run / f"preds_test_{c}.json"))
-            t.update({"y": x["yt"], f"{m}_trained_on_{c}|fragments": x["within"], f"{m}_trained_on_{other}|fragments": x["cross"]})
+        for m, (_, runs) in locked.CROSS.items():
+            for seed, run in zip(locked.SEEDS, runs):
+                x = json.loads((rk / run / f"preds_test_{c}.json").read_text())
+                for name in [f"_seed{seed}"] + [""] * (seed == 42):       # seed 42 also stands in for the ensemble
+                    t.update({"y": x["yt"], f"{m}_trained_on_{c}{name}|fragments": x["within"], f"{m}_trained_on_{other}{name}|fragments": x["cross"]})
         parts.append(pd.DataFrame(t))
     q = ev.q3(pd.concat(parts, ignore_index=True))
     assert [round(q[c][k], 3) for c in ("radboud", "karolinska") for k in ("original_drop", "macenko_drop")] == [-0.235, -0.099, -0.821, -0.275]
     assert q["confirmed"]
+    for c, a, b in (("radboud", [-0.235, -0.188, -0.203], [-0.099, -0.100, -0.097]), ("karolinska", [-0.821, -0.845, -0.794], [-0.275, -0.311, -0.238])):
+        assert [round(q[c]["per_seed"][s]["original_drop"], 3) for s in ("42", "1", "2")] == a
+        assert [round(q[c]["per_seed"][s]["macenko_drop"], 3) for s in ("42", "1", "2")] == b
