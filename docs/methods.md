@@ -101,11 +101,11 @@ estimated once from 16 evenly spaced tissue tiles (pen ink removed): optical den
 I₀ = 240, pixels with optical density below 0.15 in any channel discarded, the plane of the two
 largest eigenvectors, the 1st and 99th percentiles of the angle in that plane as the two stain
 vectors, and the 99th percentile of the stain concentrations as the stain strengths. Every tile
-was then repainted to a fixed reference stain matrix and reference strengths. Safeguard: when
-either estimated stain vector had a cosine similarity below 0.95 to the reference (very pale
-slides, where the haematoxylin vector is estimated wrongly), the reference stain vectors were
-kept and only the strengths were fitted. This fallback was used on 7.0% of Radboud and 0.9% of
-Karolinska development slides.
+was then repainted to a fixed reference stain matrix and reference strengths. Safeguard: when either estimated stain vector had a cosine similarity below 0.95 to the reference,
+the reference stain vectors were kept and only the strengths were fitted. This fallback was used on
+7.0% of Radboud and 0.9% of Karolinska development slides; in a check of all 2,997 local development
+slides, 105 of the 109 fallbacks failed on the eosin vector only, 3 on haematoxylin only and 1 on
+both (0 slides showed the Macenko `arctan2` ±π angle wraparound).
 
 **Stain augmentation [ref Tellez 2018, 2019].** Each slide was given one random recolouring:
 the tile pixels were converted to haematoxylin, eosin and residual amounts with the fixed
@@ -202,7 +202,9 @@ than 10% of the slides both call benign graded ISUP 3 or higher. Four models wer
 same slides, one training seed (42) each: the original-colour and stain-augmented models on original
 features, and the stain-normalised and normalisation + augmentation ("both") models on Macenko
 features. The first three were judged with this criterion; "both" was trained later and is reported
-only.
+only. On PAR, 335 of the 339 slides (98.8%) triggered the Macenko fallback to the reference stain
+vectors, so "Macenko" there almost only rescaled stain strengths rather than fitting each slide's
+own stain colours.
 
 **Analysis of over-grading.** After the first PAR analysis, the same models graded the same
 slides from subsets of their tiles, with no retraining: (A) 500 random tiles (10 draws,

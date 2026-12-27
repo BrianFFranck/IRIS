@@ -44,6 +44,8 @@ def recolouring(mode, slide, coords, cfg, slide_id, aug_seed=0):
     bag, steps = {}, []
     if "macenko" in mode:
         he, max_c, bag["stain_reference_colours"] = stain.fit_slide(slide, coords, cfg)
+        bag["stain_colours"] = torch.from_numpy(he.astype(np.float32))
+        bag["stain_strengths"] = torch.from_numpy(max_c.astype(np.float32))
         steps.append(lambda t: stain.normalize(t, he, max_c))
     if "jitter" in mode:
         factors = stain.random_factors(np.random.default_rng([aug_seed, int(slide_id[:12], 16)]))

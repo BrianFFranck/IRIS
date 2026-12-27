@@ -68,10 +68,22 @@ def test_both_normalises_first_then_recolours(fixed_fit):
     factors = bag["stain_factors"].numpy()
     assert np.allclose(factors, m["jitter"][1]["stain_factors"].numpy()), "same colouring per slide as jitter alone"
     assert "stain_reference_colours" in bag
+    assert bag["stain_colours"].shape == (3, 2) and bag["stain_strengths"].shape == (2,)
     right = stain.jitter(stain.normalize(t, he, max_c), factors)
     wrong = stain.normalize(stain.jitter(t, factors), he, max_c)   # recolouring first would be undone by the normalisation
     assert (recolour(t) == right).all()
     assert not (right == wrong).all(), "the order must matter for this test to mean anything"
+
+
+def test_macenko_bag_metadata_reloads_with_weights_only(fixed_fit, tmp_path):
+    """Saved stain tensors must stay compatible with torch.load(..., weights_only=True)."""
+    import torch
+    _, bag = modes(fixed_fit)["macenko"]
+    path = tmp_path / "bag.pt"
+    torch.save(bag, path)
+    loaded = torch.load(path, weights_only=True)
+    assert loaded["stain_colours"].shape == (3, 2) and loaded["stain_strengths"].shape == (2,)
+    assert loaded["stain_reference_colours"] is False
 
 
 def test_unknown_mode_is_refused():

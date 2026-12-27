@@ -83,8 +83,8 @@ iris/
   heatmap.py           attention rank heatmap overlay
   locked.py            SHA-256 lock and guard checks for the held-out test set
   runlog.py            append finished runs to experiments.md
-scripts/               01–26: download, tiling, features, training, cross-centre, leakage,
-                       attention, external slides (PAR), colour study, locked test set & drift check
+scripts/               01–27: download, tiling, features, training, cross-centre, leakage,
+                       attention, external slides (PAR), colour study, locked test set & audits
 docs/
   methods.md           working Methods draft
   test_protocol.md     locked test set evaluation protocol (draft)

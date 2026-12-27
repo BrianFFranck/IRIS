@@ -147,6 +147,8 @@ def main():
                 bag = {"mpp": tiler.mpp0, "level": tiler.level, "read_px": tiler.read_px}
                 if st == "macenko":
                     he, max_c, bag["stain_reference_colours"] = stain.fit_slide(slide, coords, None, reader=tiler.read)
+                    bag["stain_colours"] = torch.from_numpy(he.astype(np.float32))
+                    bag["stain_strengths"] = torch.from_numpy(max_c.astype(np.float32))
                     load = lambda xy: tf(stain.normalize(tiler.read(xy), he, max_c))
                 else:
                     load = lambda xy: tf(tiler.read(xy))

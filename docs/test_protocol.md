@@ -58,7 +58,10 @@ grade is read.
    (3 per centre) are tiled and encoded again and compared with the features the models were trained
    on: same tiles, and a cosine similarity of at least 0.999 for every tile. If one differs, the run
    stops before any test slide is opened. The Hibou-B version is pinned in `iris/features.py`, and
-   the software versions are saved with the output.
+   the software versions are saved with the output. Macenko test bags also record their applied stain
+   colours and strengths (`stain_colours`, `stain_strengths`); if any test slide shows a Macenko angle
+   collapse in those saved values, it is reported as a limitation and nothing in the frozen pipeline
+   is changed.
 5. Grade the test slides with every model above, and compute each test slide's twin in
    development (section 5, leakage check). The prediction files and the twin list are written
    from the slide images only, then hashed and committed **before** any label is read.
