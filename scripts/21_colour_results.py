@@ -9,7 +9,7 @@ paper reports every condition over its three seeds, with this script:
     nothing is going on: 5% below, 5% above).
   - where the Radboud GG2 slides go: which grade the missed ones get
   - cross-centre QWK and GG2 (experiment C): three seeds, judged with the rules of 2026-12-22 and 2026-12-24
-  - PAR (external): ONE run per condition, marked as such
+  - PAR (external): three seeds, judged with the rule of 2026-12-27
 Development slides and PAR only; the test set stays locked. Nothing is trained here.
 
 Usage:  python scripts/21_colour_results.py            # writes docs/results/
@@ -42,8 +42,7 @@ CROSS = {                                                       # experiment C, 
     "Augmentation": ["crosscentre_aug/runs/20261128-1809_crosscentre_aug", "crosscentre_aug_s1/runs/20261224-1148_crosscentre_aug", "crosscentre_aug_s2/runs/20261224-1740_crosscentre_aug"],
     "Both": ["crosscentre_both/runs/20261206-0809_crosscentre_aug", "crosscentre_both_s1/runs/20261224-1149_crosscentre_aug", "crosscentre_both_s2/runs/20261224-1740_crosscentre_aug"],
 }
-GAIN = 0.05                                                     # rule: mean drops differ by at least this much QWK
-PAR = {"Original": "original", "Macenko": "stain", "Augmentation": "augmented", "Both": "both"}
+GAIN = 0.05                                                     # both rules: means differ by at least this much QWK
 CENTRES = ["radboud", "karolinska"]
 NAMES = ["Benign", "GG1", "GG2", "GG3", "GG4", "GG5"]
 # comparisons with original that had a rule before the repeats, and whether the rule was met
@@ -168,13 +167,19 @@ def main():
             md.append(f"| {c} | {np.mean(w):.3f} | {' / '.join(f'{v:.3f}' for v in x)}<br>{np.mean(x):.3f} | "
                       f"{' / '.join(f'{v:+.3f}' for v in drop[c, ct])}<br>**{np.mean(drop[c, ct]):+.3f}** | {verdict} | {gw:.0f} → {gx:.0f} |")
         md.append("")
-    par = json.load(open(ROOT / "runs" / "par339" / "both_result.json"))["models"]
-    md += ["## External slides (PAR, one run per condition)", "",
-           "Seed variation is not measured here, so small differences mean little.", "",
-           "| Condition | QWK vs pathologist 1 / 2 |", "|---|---|"]
+    par_runs = json.load(open(ROOT / "runs" / "par339" / "seeds_result.json"))["models"]
+    par = {(c, p): [par_runs[f"{c.lower()}_{s}"]["qwk"][f"pathologist {p}"]["qwk"] for s in (42, 1, 2)] for c in conds for p in (1, 2)}
+    worse = {c: all(max(par[c, p]) < min(par["Original", p]) and np.mean(par["Original", p]) - np.mean(par[c, p]) >= GAIN for p in (1, 2))
+             for c in conds[1:]}
+    md += ["## External slides (PAR, 339 slides)", "",
+           "QWK against each pathologist; three seeds, then the mean. The two pathologists agree with each other at 0.81.",
+           "**Really worse** = against both pathologists, all three runs below all three original runs and the mean at",
+           f"least {GAIN} lower (rule written before the grading, 2026-12-27). \"Unclear\" does not mean as good.", "",
+           "| Condition | pathologist 1 | pathologist 2 | benign (162) called ISUP 3+ | really worse than original |", "|---|---|---|---|---|"]
     for c in conds:
-        pq = par[PAR[c]]["qwk"]
-        md.append(f"| {c} | {pq['pathologist 1']['qwk']:.3f} / {pq['pathologist 2']['qwk']:.3f} |")
+        q1, q2 = ("%s<br>%.3f" % (" / ".join(f"{v:.3f}" for v in par[c, p]), np.mean(par[c, p])) for p in (1, 2))
+        ben = " / ".join(str(par_runs[f"{c.lower()}_{s}"]["benign"]["called_isup_3_plus"]) for s in (42, 1, 2))
+        md.append(f"| {c} | {q1} | {q2} | {ben} | " + ("–" if c == "Original" else "**yes**" if worse[c] else "unclear") + " |")
     md += ["", "## Figures", ""]
 
     # ---- figure 1: QWK stays, GG2 falls
@@ -263,6 +268,7 @@ def main():
                "radboud_gg2_goes_to": {c: v.tolist() for c, v in goes.items()},
                "cross_centre_within_cross": {f"{c}, {a}": v for (c, a), v in cross.items()},
                "cross_centre_gg2_within_cross": {f"{c}, {a}": v for (c, a), v in cross_gg2.items()},
+               "par_qwk": {f"{c}, pathologist {p}": v for (c, p), v in par.items()}, "par_really_worse": worse,
                "cross_centre_real_gain": {f"{c}, {a}": v for (c, a), v in gain.items()}},
               open(out / "colour_conditions.json", "w"), indent=1)
     print("\n".join(md))

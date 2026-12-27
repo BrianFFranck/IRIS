@@ -74,16 +74,18 @@ original drops and the means at least 0.05 apart (rules written before the repea
 | Augmentation | 0.899 | 0.247 / 0.139 / 0.203<br>0.196 | -0.654 / -0.761 / -0.694<br>**-0.703** | **yes** | 261 → 224 |
 | Both | 0.903 | 0.635 / 0.633 / 0.680<br>0.650 | -0.267 / -0.270 / -0.222<br>**-0.253** | **yes** | 280 → 150 |
 
-## External slides (PAR, one run per condition)
+## External slides (PAR, 339 slides)
 
-Seed variation is not measured here, so small differences mean little.
+QWK against each pathologist; three seeds, then the mean. The two pathologists agree with each other at 0.81.
+**Really worse** = against both pathologists, all three runs below all three original runs and the mean at
+least 0.05 lower (rule written before the grading, 2026-12-27). "Unclear" does not mean as good.
 
-| Condition | QWK vs pathologist 1 / 2 |
-|---|---|
-| Original | 0.670 / 0.646 |
-| Macenko | 0.564 / 0.576 |
-| Augmentation | 0.561 / 0.545 |
-| Both | 0.581 / 0.591 |
+| Condition | pathologist 1 | pathologist 2 | benign (162) called ISUP 3+ | really worse than original |
+|---|---|---|---|---|
+| Original | 0.670 / 0.669 / 0.747<br>0.696 | 0.646 / 0.649 / 0.718<br>0.671 | 32 / 31 / 24 | – |
+| Macenko | 0.564 / 0.598 / 0.617<br>0.593 | 0.576 / 0.624 / 0.634<br>0.611 | 40 / 34 / 31 | **yes** |
+| Augmentation | 0.561 / 0.707 / 0.585<br>0.618 | 0.545 / 0.690 / 0.584<br>0.606 | 45 / 24 / 42 | unclear |
+| Both | 0.581 / 0.660 / 0.558<br>0.600 | 0.591 / 0.672 / 0.576<br>0.613 | 39 / 27 / 41 | unclear |
 
 ## Figures
 
