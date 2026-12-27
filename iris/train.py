@@ -57,7 +57,8 @@ def run_epoch(model, loader, loss_fn, optimizer=None, device="cpu", boundary_wei
         with torch.set_grad_enabled(train):
             out = model(feats)
             loss = loss_fn(out["logits"], label)
-            loss = loss + boundary_weight * boundary_penalty(out["logits"], label)
+            if boundary_weight:
+                loss = loss + boundary_weight * boundary_penalty(out["logits"], label)
             if emd_weight:
                 loss = loss + emd_weight * emd_loss(out["logits"], label)
             
@@ -84,9 +85,17 @@ def train_fold(model, train_ds, val_ds, cfg: TrainConfig, out_dir: Path, device=
     weight = None
     if cfg.class_weights:
         counts = np.bincount(train_ds.df.isup_grade, minlength=cfg.n_classes)
-        weight = torch.tensor(counts.sum() / (cfg.n_classes * counts),                              dtype=torch.float32)
-        
-    loss_fn = nn.CrossEntropyLoss(weight=weight.to(device) if weight is not None else None)
+        present = counts > 0
+        w = np.zeros(cfg.n_classes, dtype=np.float32)
+        w[present] = counts.sum() / (present.sum() * counts[present])
+        weight = torch.tensor(w, dtype=torch.float32)
+
+    # With one slide per batch, reduction="mean" divides by weight[label] and cancels the class
+    # weights completely (the 2026-11-13 run). reduction="sum" keeps them.
+    loss_fn = nn.CrossEntropyLoss(
+        weight=weight.to(device) if weight is not None else None,
+        reduction="sum" if weight is not None else "mean",
+    )
     
     optimizer = torch.optim.AdamW(model.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=cfg.epochs)
@@ -101,8 +110,10 @@ def train_fold(model, train_ds, val_ds, cfg: TrainConfig, out_dir: Path, device=
         if va_qwk > best:
             best = va_qwk
             torch.save(model.state_dict(), out_dir / "best.pt")
-            json.dump({"y_true": yt, "y_pred": yp}, open(out_dir / "val_preds.json", "w"))
+            with open(out_dir / "val_preds.json", "w") as f:
+                json.dump({"y_true": yt, "y_pred": yp}, f)
         # TODO: early stopping (stop if val QWK hasn't improved for ~8 epochs)
 
-    json.dump(history, open(out_dir / "history.json", "w"), indent=1)
+    with open(out_dir / "history.json", "w") as f:
+        json.dump(history, f, indent=1)
     return best

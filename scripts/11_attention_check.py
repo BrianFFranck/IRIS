@@ -77,7 +77,10 @@ def main():
         assert all(torch.equal(b["coords"], coords) for b in bags.values()), "encoders saw different tiles"
 
         mask = open_slide(PATHS.masks / f"{row.image_id}_mask.tiff")
-        tiles = [read_tile(mask, xy, cfg)[:, :, 0] for xy in coords.numpy()]
+        try:
+            tiles = [read_tile(mask, xy, cfg)[:, :, 0] for xy in coords.numpy()]
+        finally:
+            mask.close()
         has4 = np.array([(t == 4).mean() > PATTERN4_MIN for t in tiles])
         cancer = np.array([(t >= 3).mean() > PATTERN4_MIN for t in tiles])
         r = {"image_id": row.image_id, "fold": row.fold, "tiles": len(tiles),

@@ -24,7 +24,8 @@ def main():
     PATHS.coords.mkdir(parents=True, exist_ok=True)
     slides = sorted(PATHS.images.glob("*.tiff"))
     if args.ids:
-        wanted = {line.strip() for line in open(args.ids) if line.strip()}
+        with open(args.ids) as f:
+            wanted = {line.strip() for line in f if line.strip()}
         slides = [p for p in slides if p.stem in wanted]
         print(f"tiling {len(slides)} of the {len(wanted)} listed slides")
     slides = slides[: args.limit]
@@ -33,7 +34,11 @@ def main():
         out = PATHS.coords / f"{path.stem}.npy"
         if out.exists():
             continue
-        coords = tile_coords(open_slide(path), cfg)
+        slide = open_slide(path)
+        try:
+            coords = tile_coords(slide, cfg)
+        finally:
+            slide.close()
         np.save(out, coords)
         counts.append(len(coords))
         if len(coords) == 0:

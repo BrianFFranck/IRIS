@@ -4,11 +4,14 @@ They check shapes and that the pieces fit together, not that Iris is any good.
 `test_abmil_*` fail until you finish iris/models/abmil.py, which is how you
 know when you're done.
 """
+import json
+
 import numpy as np
 import pandas as pd
 import pytest
 import torch
 
+from iris import runlog
 from iris.config import TrainConfig
 from iris.data.dataset import BagDataset
 from iris.data.splits import EXCLUDE, make_folds, make_test_split
@@ -109,13 +112,57 @@ def test_training_end_to_end(tmp_path):
 
 
 def test_new_best_needs_same_slides_and_more_than_noise():
-    log = ("| 2026-11-11 | abmil | 998 | 1 | x | **0.69 ± 0.03** (folds) | 19 / 125 | `a` | n |\n"
+    log = ("| 2026-11-22 | abmil | 9,021 | 0 | x | **0.88 ± 0.01** (folds) | 637 / 1,141 | `c` | n |\n"
+           "| 2026-11-11 | abmil | 998 | 1 | x | **0.69 ± 0.03** (folds) | 19 / 125 | `a` | n |\n"
            "| 2026-11-10 | meanmax | 299 | 1 | x | **0.47 ± 0.11** (folds) | 0 / 38 | `b` | n |\n")
     best = previous_best(log, 998)
     assert best == (0.69, 0.03)
-    assert previous_best(log, 1500) is None                       # other slide count: nothing to compare
+    assert previous_best(log, 9021) == (0.88, 0.01)                 # "9,021" in the log, 9021 predictions in a run
+    assert previous_best(log, 1500) is None                         # other slide count: nothing to compare
     assert not is_clear_gain({"mean": 0.71, "std": 0.03}, best)     # +0.02: noise
     assert is_clear_gain({"mean": 0.74, "std": 0.03}, best)         # +0.05: real
+
+
+def test_the_real_log_has_a_full_size_run_to_compare_with():
+    """A run on all development slides has 9,021 predictions (one of the 9,022 slides has no tissue tiles)."""
+    assert previous_best(runlog.LOG.read_text(encoding="utf-8"), 9021) is not None
+
+
+def test_logging_a_run_never_pushes_unless_asked(tmp_path, monkeypatch):
+    fold = tmp_path / "20270101-0000_abmil" / "fold0"
+    fold.mkdir(parents=True)
+    (fold / "val_preds.json").write_text(json.dumps({"y_true": [0, 1, 2, 5], "y_pred": [0, 1, 2, 5]}))      # a clear new best
+    (fold / "history.json").write_text(json.dumps([{"tr_qwk": 1.0, "va_qwk": 1.0}]))
+    log = tmp_path / "log.md"
+    log.write_text("## Models\n\n| Date | Model | Slides |\n|---|---|---|\n| d | m | 4 | 1 | x | **0.10 ± 0.01** | 0 / 1 | `a` | n |\n")
+    monkeypatch.setattr(runlog, "LOG", log)
+    monkeypatch.setattr(runlog.subprocess, "run", lambda *a, **k: pytest.fail(f"ran a command: {a}"))
+    runlog.log_run(fold.parent)
+    assert "`20270101-0000_abmil`" in log.read_text() and "New best" in log.read_text()
+
+
+def test_class_weights_affect_loss_at_batch_size_1_and_handle_missing_class(tmp_path):
+    """With batch_size=1, CrossEntropyLoss(reduction='mean') divides out class weights;
+    reduction='sum' keeps them active, and a missing class must not cause inf/NaN."""
+    rows = []
+    for i, grade in enumerate([0, 0, 0, 0, 0, 0, 0, 0, 2, 2]):       # 8 benign, 2 GG2, other grades missing
+        feats = torch.randn(4, D)
+        torch.save({"features": feats.half(), "coords": torch.zeros(4, 2)}, tmp_path / f"s{i}.pt")
+        rows.append({"image_id": f"s{i}", "isup_grade": grade})
+    ds = BagDataset(pd.DataFrame(rows), tmp_path)
+
+    torch.manual_seed(0)
+    m_plain = MeanMaxPoolMIL()
+    torch.manual_seed(0)
+    m_weighted = MeanMaxPoolMIL()
+
+    train_fold(m_plain, ds, ds, TrainConfig(epochs=2, lr=1e-3, class_weights=False), tmp_path / "plain")
+    train_fold(m_weighted, ds, ds, TrainConfig(epochs=2, lr=1e-3, class_weights=True), tmp_path / "weighted")
+
+    h_plain = json.loads((tmp_path / "plain" / "history.json").read_text())
+    h_weighted = json.loads((tmp_path / "weighted" / "history.json").read_text())
+    assert np.isfinite(h_weighted[0]["tr_loss"])
+    assert not np.isclose(h_plain[0]["tr_loss"], h_weighted[0]["tr_loss"], rtol=1e-3)
 
 
 def test_boundary_penalty_only_at_the_gg1_gg2_boundary():

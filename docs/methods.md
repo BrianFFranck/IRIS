@@ -79,14 +79,19 @@ weights that sum to 1; the slide embedding is the attention-weighted sum of the 
 features; a linear layer gives 6 class scores (ISUP 0 to 5).
 
 **Training.** Cross-entropy loss, AdamW (learning rate 2 × 10⁻⁴, weight decay 10⁻⁵), cosine
-learning-rate decay over 30 epochs, one slide per batch, all tiles of a slide used, training
-seed 42. In each fold, the epoch with the highest validation QWK was kept (see the note in
+learning-rate decay over 30 epochs, one slide per batch, all tiles of a slide used. The four
+colour conditions (section 5) were trained with three seeds (42, 1 and 2); every other experiment
+used seed 42 only. In the seed-42 runs, the start weights of the first model of each run (fold 0;
+in experiment C, the Radboud model of fold 0) were not seeded, so that model cannot be reproduced
+exactly; corrected on 2026-12-27, after all runs reported here. In each fold, the epoch with the highest validation QWK was kept (see the note in
 section 11). Training ran on one NVIDIA Tesla T4 (Kaggle), about 2 h for 5 folds.
 
 ## 5. Colour handling
 
 The two centres stain and scan differently (Karolinska slides look more purple, Radboud slides
-paler pink). Three strategies were compared, each against the same model on the original colours.
+paler pink). Four colour conditions were compared (3 training seeds each: 42, 1, 2): original
+colours, Macenko stain normalisation, stain augmentation, and normalisation + augmentation
+("both"), plus an earlier per-centre feature rescaling check.
 
 **Per-centre feature rescaling.** Each centre's tile features were standardised with that
 centre's own mean and standard deviation over all its development tiles (no labels used).
@@ -110,7 +115,15 @@ The ranges were chosen from the measured difference between the centres (150 sli
 the median Karolinska slide has 1.15 times the haematoxylin and 2.0 times the eosin of the
 median Radboud slide). Recoloured tile features were extracted once; during training each slide
 was read with its original or its recoloured features with probability 0.5. Validation and test
-slides always kept their original colours.
+slides always kept their original colours. *Limitation:* features are extracted before training, so
+the colours cannot be drawn anew in every epoch. Several recoloured copies per slide would have been
+possible; one was used to limit computing time. The model therefore sees only two colour versions of
+each slide, which is weaker than usual stain augmentation.
+
+**Normalisation + augmentation ("both").** Each tile was first Macenko-normalised, then given
+the same per-slide random recolouring as stain augmentation. During training, each slide was read
+either normalised or normalised-then-recoloured (p = 0.5); validation and test slides were
+Macenko-normalised only.
 
 ## 6. Generalisation across centres (experiment C)
 
@@ -120,8 +133,12 @@ with the epoch chosen on the same centre's fold k. For a test centre B and fold 
 prediction from the model trained on the other centre, both on the same slides of B's fold k.
 The two centres share no patients, so the cross-centre test has no patient leakage. Predictions
 were pooled over folds; the drop is QWK(cross) − QWK(within) on the same slides, with a paired
-bootstrap 95% CI. This design was repeated with ResNet-50 and Hibou-B features, with per-centre
-rescaling, with stain normalisation, with both, and with stain augmentation.
+bootstrap 95% CI. With Hibou-B features, the design was run for the four colour conditions of
+section 5 with three training seeds each. A gain over the original colours counted as real if all
+three drops were smaller than all three original drops and the mean drops differed by at least 0.05
+QWK (rules written before the repeats). It was also run with one seed each for ResNet-50 features,
+for per-centre rescaling, and for per-centre rescaling on top of stain normalisation (a different
+combination from the condition "both", which is normalisation + augmentation).
 
 ## 7. Patient leakage check
 
@@ -138,9 +155,10 @@ weighted by the close-twin group's grade mix, with a bootstrap 95% CI (1,000 res
 **Step B.** Slides of the same centre at or above the close-twin similarity were linked, and
 connected groups (single linkage) were kept within one fold (StratifiedGroupKFold, 5 folds,
 stratified by centre and grade, seed 42). The Hibou-B model was retrained with these grouped
-folds and compared with the original folds on the same slides (paired bootstrap 95% CI). Because
-grouping also separates similar-looking slides of different patients, this gives an upper bound
-on the effect of leakage.
+folds and compared with the original folds on the same slides (paired bootstrap 95% CI). This is an
+estimate of the leakage effect, not a bound: grouping also keeps together similar-looking slides of
+different patients, which overstates it, and misses dissimilar slides of one patient, which
+understates it (section 11).
 
 ## 8. Attention analysis
 
@@ -180,9 +198,11 @@ gave the same grade), so all 339 PAR slides were graded.
 **Reference and success criterion (PAR).** Iris was compared with each pathologist separately;
 the agreement between pathologists 1 and 2 (QWK 0.81) served as the human benchmark. The
 pre-specified criterion was QWK of at least 0.81 against each of pathologists 1 and 2, and fewer
-than 10% of the slides both call benign graded ISUP 3 or higher. Three models were compared on
-the same slides: the original-colour model on original features, the stain-normalised model on
-Macenko features, and the stain-augmented model on original features.
+than 10% of the slides both call benign graded ISUP 3 or higher. Four models were compared on the
+same slides, one training seed (42) each: the original-colour and stain-augmented models on original
+features, and the stain-normalised and normalisation + augmentation ("both") models on Macenko
+features. The first three were judged with this criterion; "both" was trained later and is reported
+only.
 
 **Analysis of over-grading.** After the first PAR analysis, the same models graded the same
 slides from subsets of their tiles, with no retraining: (A) 500 random tiles (10 draws,
@@ -204,9 +224,12 @@ used in the choice (PBGG and the locked test set).
 - **Paired counts:** exact McNemar test (binomial test on the slides where two models disagree).
 - **Decision rules:** before every experiment, a decision rule and a prediction were written
   down and committed (`experiments.md`); results are reported against them, including failures.
-- **Run-to-run variation:** the main model was retrained with a second training seed (all else
-  equal); its change in GG2 slides detected (3 at Radboud, 13 at Karolinska) sets the scale
-  for "no more than 20" in the no-harm criteria.
+- **Run-to-run variation:** the four colour conditions were trained with three seeds (42, 1, 2). A
+  change in the number of slides detected in a grade group counted as real if all three runs of a
+  condition were below (or above) all three original runs and the means differed by at least 20
+  slides. The 20 was an assumed size of training luck, fixed on 2026-11-26 before any seed repeat;
+  the "no more than 20 fewer" of the no-harm criteria is the same number. In the first repeat the
+  original model's GG2 count then moved by 3 slides (Radboud) and 13 (Karolinska).
 - Software: Python, PyTorch, OpenSlide, scikit-learn, scikit-image, Hugging Face transformers.
 
 ## 11. Notes for the final version (to resolve, not for the paper as written)

@@ -1,4 +1,4 @@
-"""Tests for reading external slides: OME-TIFF files (PBGG) and the download size check.
+"""Tests for reading slides: OME-TIFF files (PBGG), the download size check, and closing a slide safely.
 
 Everything is made inside the test: a tiny OME-TIFF written with tifffile, and a small web server
 on this computer that can cut a download short on purpose. No internet, no real slides.
@@ -6,15 +6,19 @@ Run: pytest tests/test_external_io.py
 """
 import http.server
 import importlib.util
+import sys
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
 import openslide
 import pytest
 import tifffile
+import torch
 
-from iris.data.tiling import OmeTiffSlide, open_slide
+from iris.data.tiling import OmeTiffSlide, open_slide, read_batch
 
 MPP = 0.2305                                   # PBGG's Hamamatsu S360
 
@@ -69,6 +73,18 @@ def test_ome_outside_the_image_is_white(ome):
     got = np.array(s.read_region((750, 560), 0, (100, 100)))        # sticks out past the right and bottom edges
     assert (got[:40, :50] == levels[0][560:600, 750:800]).all(), "the part inside the image is the image"
     assert (got[40:, :] == 255).all() and (got[:, 50:] == 255).all(), "the part outside is white, like empty glass"
+
+
+def test_ome_threads_get_the_right_pixels(ome):
+    """scripts/13 reads one slide from several threads at once: no tile may get another tile's pixels."""
+    path, levels = ome
+    s = OmeTiffSlide(path)
+    rng = np.random.default_rng(1)
+    corners = [(int(x), int(y)) for x, y in zip(rng.integers(0, 700, 200), rng.integers(0, 500, 200))]
+    with ThreadPoolExecutor(8) as pool:
+        tiles = read_batch(pool, lambda c: np.array(s.read_region(c, 0, (100, 100))), corners)
+    for (x, y), t in zip(corners, tiles):
+        assert (t == levels[0][y: y + 100, x: x + 100]).all()
 
 
 # ---------------------------------------------------------------- download size check (scripts/13)
@@ -163,3 +179,84 @@ def test_bag_saved_whole_or_not_at_all(tmp_path, monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         ext.save_bag({}, out2)
     assert not out2.exists(), "a half-written bag must not look done to the next run"
+
+
+# ---------------------------------------------------------------- closing a slide (scripts/03 and 13)
+
+sleep = time.sleep          # the real one: no_waiting (above) switches time.sleep off during the tests
+
+
+class FakeSlide:
+    """Its first tile fails at once while the others are still being read. close() notes who was reading."""
+
+    def __init__(self):
+        self.lock, self.reading, self.started, self.reading_at_close = threading.Lock(), 0, 0, None
+
+    def tile(self, xy):
+        with self.lock:
+            self.reading += 1
+            self.started += 1
+        try:
+            if xy[0] == 0:
+                while self.started < 4:                  # wait until the other threads are busy too
+                    sleep(0.001)
+                raise OSError("damaged tile")
+            sleep(0.05)
+            return np.zeros((8, 8, 3), np.uint8)
+        finally:
+            with self.lock:
+                self.reading -= 1
+
+    def close(self):
+        self.reading_at_close = self.reading
+
+
+COORDS = np.array([(x, 0) for x in range(8)])
+fake_encoder = lambda device, encoder: (lambda batch: batch.flatten(1)[:, :5], lambda tile: torch.from_numpy(tile).float())
+
+
+def test_read_batch_keeps_the_order_and_reports_the_error():
+    with ThreadPoolExecutor(4) as pool:
+        assert read_batch(pool, lambda x: x * 2, range(50)) == [2 * x for x in range(50)]
+        slide = FakeSlide()
+        with pytest.raises(OSError, match="damaged tile"):
+            read_batch(pool, slide.tile, COORDS)
+        assert slide.reading == 0
+
+
+def test_03_closes_a_damaged_slide_only_after_every_thread_is_done(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location("features03", Path(__file__).parents[1] / "scripts" / "03_extract_features.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    slide = FakeSlide()
+    np.save(tmp_path / "s1.npy", COORDS)
+    monkeypatch.setattr(m.PATHS, "coords", tmp_path)
+    monkeypatch.setattr(m, "build_extractor", fake_encoder)
+    monkeypatch.setattr(m, "open_slide", lambda p: slide)
+    monkeypatch.setattr(m, "read_tile", lambda s, xy, cfg: s.tile(xy))
+    monkeypatch.setattr(sys, "argv", ["03", "--device", "cpu", "--workers", "4", "--out", str(tmp_path / "out")])
+    with pytest.raises(OSError, match="damaged tile"):
+        m.main()
+    assert slide.reading_at_close == 0 and not list((tmp_path / "out").iterdir())
+
+
+def test_13_closes_a_damaged_slide_safely_and_goes_on(tmp_path, monkeypatch, capsys):
+    bad, good = FakeSlide(), FakeSlide()
+
+    class Tiler:
+        mpp0, level, read_px = 0.5, 0, 8
+
+        def __init__(self, slide):
+            self.slide, self.read = slide, slide.tile
+
+        def coords(self):
+            return COORDS if self.slide is bad else COORDS[1:]     # the good slide has no damaged tile
+
+    monkeypatch.setattr(ext, "build_extractor", fake_encoder)
+    monkeypatch.setattr(ext, "open_slide", lambda p: bad if p.name == "bad.svs" else good)
+    monkeypatch.setattr(ext, "MicronTiler", Tiler)
+    monkeypatch.setattr(sys, "argv", ["13", "--slides", "bad.svs", "good.svs", "--out", str(tmp_path), "--device", "cpu"])
+    ext.main()
+    assert bad.reading_at_close == 0 and good.reading_at_close == 0
+    assert "bad: FAILED (OSError: damaged tile)" in capsys.readouterr().out
+    assert [p.name for p in tmp_path.iterdir()] == ["good.pt"]

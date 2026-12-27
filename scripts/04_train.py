@@ -9,9 +9,9 @@ Usage:
   python scripts/04_train.py --model abmil --exclude kaggle/splits/label_mask_conflicts.csv
                                                          # leave these slides out of training (validation keeps them)
 
-A full run (all folds) is written to experiments.md by itself. If it is a new best it is
-also pushed and shown on the GitHub profile card; otherwise it stays local. Quick runs
-with --folds are never logged. Use --no-log to skip logging altogether.
+A full run (all folds) is written to experiments.md on this computer by itself. Nothing is
+committed or pushed: for that, use scripts/06_log_run.py --publish. Quick runs with --folds are
+never logged. Use --no-log to skip logging altogether.
   python scripts/04_train.py --model abmil --note "what you learned from this run"
 """
 import argparse
@@ -28,7 +28,7 @@ from iris.data.dataset import BagDataset
 from iris.data.splits import make_folds, make_test_split
 from iris.models import MODELS
 from iris.runlog import log_run
-from iris.train import train_fold
+from iris.train import seed_everything, train_fold
 
 
 def training_slides(df, fold, exclude=()):
@@ -44,7 +44,7 @@ def main():
     ap.add_argument("--max-tiles", type=int, default=None)
     ap.add_argument("--note", default="", help="your finding for experiments.md (default: written from the numbers)")
     ap.add_argument("--settings", default="", help="extra settings to record, e.g. 'boundary-weighted loss'")
-    ap.add_argument("--no-log", action="store_true", help="don't write this run to experiments.md or the profile")
+    ap.add_argument("--no-log", action="store_true", help="don't write this run to experiments.md")
     ap.add_argument("--seed", type=int, default=None,
                     help="training seed (model start weights, slide order, dropout); the folds stay the same. Default: 42 as always")
     ap.add_argument("--aug-features", type=Path, default=None,
@@ -99,6 +99,8 @@ def main():
     print(f"feature size per tile: {cfg.feat_dim}")
 
     run_dir = PATHS.runs / f"{datetime.now():%Y%m%d-%H%M}_{args.model}"
+    if args.seed is None:
+        seed_everything(cfg.seed)                 # the first model's start weights (random before 2026-12-27)
     scores = []
     for fold in args.folds if args.folds is not None else range(cfg.n_folds):
         train_ds = BagDataset(training_slides(df, fold, exclude), PATHS.features, max_tiles=args.max_tiles,
@@ -106,7 +108,8 @@ def main():
         val_ds = BagDataset(df[df.fold == fold], PATHS.features)
         print(f"\n=== fold {fold}: {len(train_ds)} train / {len(val_ds)} val slides")
         if args.seed is not None:
-            torch.manual_seed(cfg.seed + fold)    # new start weights too (default runs keep their old behaviour)
+            torch.manual_seed(cfg.seed + fold)    # own start weights per fold; without --seed, folds after the first
+                                                  # carry on from the state the fold before left, as in earlier runs
         model = MODELS[args.model](feat_dim=cfg.feat_dim, hidden_dim=cfg.hidden_dim,
                                    n_classes=cfg.n_classes, dropout=cfg.dropout)
         scores.append(train_fold(model, train_ds, val_ds, cfg, run_dir / f"fold{fold}", device=args.device))

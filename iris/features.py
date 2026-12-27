@@ -14,6 +14,10 @@ import torch.nn as nn
 from torchvision import transforms
 from torchvision.models import ResNet50_Weights, resnet50
 
+# The exact Hibou-B version behind every saved feature (unchanged on Hugging Face since 2024-08-20;
+# checked 2026-12-27). Pinned so that a later upload there cannot change the features.
+HIBOU_REVISION = "7fdc8cce365ebfd9e7e60ee6ee9a8d4d59388f3c"
+
 FEAT_DIMS = {"resnet50": 1024, "hibou-b": 768, "midnight": 3072}
 
 
@@ -46,10 +50,10 @@ def midnight_vector(out):
 class HFEncoder(nn.Module):
     """A pathology ViT from Hugging Face; `to_vector` turns its outputs into one vector per tile."""
 
-    def __init__(self, name, to_vector, model_class="AutoModel"):
+    def __init__(self, name, to_vector, model_class="AutoModel", revision=None):
         super().__init__()
         import transformers                    # only needed for these encoders
-        self.model = getattr(transformers, model_class).from_pretrained(name)
+        self.model = getattr(transformers, model_class).from_pretrained(name, revision=revision)
         self.to_vector = to_vector
 
     @torch.no_grad()
@@ -69,7 +73,8 @@ def build_extractor(device: str = "cpu", encoder: str = "resnet50") -> tuple[nn.
         # It is a standard DINOv2 with 4 register tokens, so the class built into
         # transformers loads all its weights; checked 2026-11-17: same output as
         # Hibou's own code under transformers 4.57 (max difference 3e-6).
-        model = HFEncoder("histai/hibou-b", hibou_vector, model_class="Dinov2WithRegistersModel")
+        model = HFEncoder("histai/hibou-b", hibou_vector, model_class="Dinov2WithRegistersModel",
+                          revision=HIBOU_REVISION)
         mean, std = (0.7068, 0.5755, 0.722), (0.195, 0.2316, 0.1816)  # Hibou's preprocessor_config.json
     elif encoder == "midnight":
         model = HFEncoder("kaiko-ai/midnight", midnight_vector)

@@ -5,9 +5,8 @@ history.json (QWK per epoch) and val_preds.json (predictions at the best epoch).
 From those this module builds one table row, puts it at the top of the Models
 table. A run only counts as a new best when it beats the best earlier run ON THE
 SAME NUMBER OF SLIDES by more than the spread between folds (the larger of the two
-stds); a smaller gain is noise. Only a clear new best is pushed automatically and
-asks the profile repo to redraw the lab card. Everything else is logged locally and
-stays off GitHub until the log is next pushed.
+stds); a smaller gain is noise. Rows are only written locally: nothing is committed or
+pushed, and the profile card is not redrawn, unless publish=True (06_log_run.py --publish).
 
 Only experiments.md is ever committed here. Data, weights and run folders stay local.
 """
@@ -58,7 +57,8 @@ def previous_best(text: str, slides: int):
     for line in text.splitlines():
         cells = [c.strip() for c in line.split("|")]
         m = re.search(r"\*\*(\d\.\d+) ± (\d\.\d+)\*\*", line)
-        if m and len(cells) > 3 and cells[3].isdigit() and int(cells[3]) == slides:
+        n_slides = cells[3].replace(",", "") if len(cells) > 3 else ""
+        if m and n_slides.isdigit() and int(n_slides) == slides:
             runs.append((float(m.group(1)), float(m.group(2))))
     return max(runs) if runs else None
 
@@ -121,17 +121,12 @@ def _run(*cmd) -> bool:
     return r.returncode == 0
 
 
-def log_run(run_dir: Path, note: str = "", settings: str = "", publish="auto", dry_run: bool = False) -> str:
-    """publish: "auto" = only when the run is a clear new best, True = always, False = never."""
+def log_run(run_dir: Path, note: str = "", settings: str = "", publish: bool = False, dry_run: bool = False) -> str:
+    """Write the row locally; with publish=True also commit and push experiments.md and redraw the profile card."""
     s = summarise(Path(run_dir))
     text = LOG.read_text(encoding="utf-8")
     best = previous_best(text, s["slides"])
     row = make_row(s, note or auto_note(s, best), settings)
-    if publish == "auto":
-        publish = is_clear_gain(s, best)
-        if not publish:
-            print(f"val QWK {s['mean']:.2f} ± {s['std']:.2f} is not a clear new best on {s['slides']} slides: "
-                  "logged here only, nothing pushed (use --publish to push anyway)")
     if dry_run:
         return row
     if f"`{s['folder']}`" in text:

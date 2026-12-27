@@ -3,7 +3,9 @@
 We do NOT save tile images to disk (that would be hundreds of GB). We save the
 tile *coordinates* only, and read pixels on the fly when extracting features.
 """
+from concurrent.futures import FIRST_EXCEPTION, wait
 from pathlib import Path
+import threading
 
 import numpy as np
 import openslide
@@ -36,7 +38,9 @@ class OmeTiffSlide:
         self._tif = tifffile.TiffFile(str(path))
         series = self._tif.series[0]
         assert series.axes == "YXS" and series.dtype == np.uint8, f"unexpected image layout {series.axes} {series.dtype}"
-        group = zarr.open(self._tif.series[0].aszarr(), mode="r")
+        # Threads share this one file. The lock covers moving to a place in the file and reading there, not
+        # the decoding (a lock around all of read_region would make 4 threads as slow as 1).
+        group = zarr.open(series.aszarr(lock=threading.RLock()), mode="r")
         self._levels = [group[str(i)] for i in range(len(series.levels))]
         self.level_dimensions = tuple((a.shape[1], a.shape[0]) for a in self._levels)
         W0 = self.level_dimensions[0][0]
@@ -97,6 +101,25 @@ def tile_coords(slide: openslide.OpenSlide, cfg: TileConfig) -> np.ndarray:
             if patch.size and patch.mean() >= cfg.min_tissue:
                 coords.append((int(x), int(y)))
     return np.array(coords, dtype=np.int64).reshape(-1, 2)
+
+
+def read_batch(pool, load, coords) -> list:
+    """[load(xy) for xy in coords] on a thread pool; returns or fails only once EVERY read has ended.
+
+    pool.map gives up at the first tile that fails, while other threads may still be reading. Closing
+    the slide at that moment frees memory they are using, which can crash Python. Waiting first makes
+    it safe to close the slide right after this call, also after an error or Ctrl-C.
+    """
+    futures = []
+    try:
+        for xy in coords:
+            futures.append(pool.submit(load, xy))
+        wait(futures, return_when=FIRST_EXCEPTION)
+    finally:
+        for f in futures:
+            f.cancel()                       # does nothing to reads that ended; drops those not started
+        wait(futures)
+    return [f.result() for f in futures]     # raises the first tile's error, if any
 
 
 def read_tile(slide: openslide.OpenSlide, xy, cfg: TileConfig) -> np.ndarray:

@@ -35,7 +35,7 @@ import numpy as np
 import torch
 
 from iris.data import stain
-from iris.data.tiling import MicronTiler, open_slide
+from iris.data.tiling import MicronTiler, open_slide, read_batch
 from iris.features import FEAT_DIMS, build_extractor
 
 DOWNLOAD_TRIES = 5
@@ -101,7 +101,8 @@ def main():
 
     sources = list(args.slides)
     if args.list:
-        sources += [l.strip() for l in open(args.list) if l.strip() and not l.startswith("#")]
+        with open(args.list) as f:
+            sources += [l.strip() for l in f if l.strip() and not l.startswith("#")]
     outs = {st: (args.out if len(args.stain) == 1 else args.out / ("original" if st == "none" else st)) for st in args.stain}
     for o in outs.values():
         o.mkdir(parents=True, exist_ok=True)
@@ -134,6 +135,7 @@ def main():
             print(f"[{n + 1}/{len(todo)}] {name}: FAILED to download ({e})", flush=True)
             continue
         t_dl = time.time() - t0
+        slide = None
         try:
             slide = open_slide(path)
             tiler = MicronTiler(slide)
@@ -150,7 +152,7 @@ def main():
                     load = lambda xy: tf(tiler.read(xy))
                 feats = []
                 for i in range(0, len(coords), args.batch):
-                    batch = torch.stack(list(pool.map(load, coords[i: i + args.batch])))
+                    batch = torch.stack(read_batch(pool, load, coords[i: i + args.batch]))
                     with torch.no_grad():
                         feats.append(model(batch.to(args.device)).cpu().half())
                 bag.update(features=torch.cat(feats), coords=torch.from_numpy(coords))
@@ -160,8 +162,11 @@ def main():
         except Exception as e:                 # a damaged slide must not stop the whole run
             print(f"[{n + 1}/{len(todo)}] {name}: FAILED ({type(e).__name__}: {e})", flush=True)
         finally:
+            if slide is not None:
+                slide.close()
             if downloaded:
                 path.unlink(missing_ok=True)
+    pool.shutdown()
     downloads.shutdown(cancel_futures=True)
     shutil.rmtree(tmp, ignore_errors=True)
 

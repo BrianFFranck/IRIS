@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from iris.config import PATHS, TileConfig
 from iris.data import stain
-from iris.data.tiling import open_slide, read_tile
+from iris.data.tiling import open_slide, read_batch, read_tile
 from iris.features import FEAT_DIMS, build_extractor
 
 
@@ -76,28 +76,30 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     torch.set_num_threads(max(1, torch.get_num_threads()))
 
-    pool = ThreadPoolExecutor(args.workers)
+    with ThreadPoolExecutor(args.workers) as pool:
+        for cpath in tqdm(sorted(PATHS.coords.glob("*.npy"))[: args.limit]):
+            out = args.out / f"{cpath.stem}.pt"
+            if out.exists():
+                continue
+            coords = np.load(cpath)
+            if len(coords) == 0:
+                continue
+            slide = open_slide(PATHS.images / f"{cpath.stem}.tiff")
+            try:
+                recolour, bag = recolouring(args.stain, slide, coords, cfg, cpath.stem, args.aug_seed)
+                load = lambda xy: tf(recolour(read_tile(slide, xy, cfg)))
+                feats = []
+                for i in range(0, len(coords), args.batch):
+                    batch = torch.stack(read_batch(pool, load, coords[i : i + args.batch]))
+                    feats.append(model(batch.to(args.device)).cpu().half())   # fp16 halves disk use
+            finally:
+                slide.close()
+            bag.update(features=torch.cat(feats), coords=torch.from_numpy(coords))
+            tmp = out.with_name(out.name + ".tmp")    # whole file or none: a stop mid-save must not look done
+            torch.save(bag, tmp)
+            os.replace(tmp, out)
 
-    for cpath in tqdm(sorted(PATHS.coords.glob("*.npy"))[: args.limit]):
-        out = args.out / f"{cpath.stem}.pt"
-        if out.exists():
-            continue
-        coords = np.load(cpath)
-        if len(coords) == 0:
-            continue
-        slide = open_slide(PATHS.images / f"{cpath.stem}.tiff")
-        recolour, bag = recolouring(args.stain, slide, coords, cfg, cpath.stem, args.aug_seed)
-        load = lambda xy: tf(recolour(read_tile(slide, xy, cfg)))
-        feats = []
-        for i in range(0, len(coords), args.batch):
-            batch = torch.stack(list(pool.map(load, coords[i : i + args.batch])))
-            feats.append(model(batch.to(args.device)).cpu().half())   # fp16 halves disk use
-        bag.update(features=torch.cat(feats), coords=torch.from_numpy(coords))
-        tmp = out.with_name(out.name + ".tmp")    # whole file or none: a stop mid-save must not look done
-        torch.save(bag, tmp)
-        os.replace(tmp, out)
-
-    # TODO (speed): reading tiles is single-threaded here. If it's the bottleneck
+    # TODO (speed): tiles are read by --workers threads. If reading is still the bottleneck
     # (check with htop: one core busy, others idle), wrap the tile reading in a
     # torch Dataset + DataLoader(num_workers=4..8).
 

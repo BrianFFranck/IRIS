@@ -41,7 +41,7 @@ from iris.config import PATHS, TrainConfig
 from iris.data.dataset import BagDataset
 from iris.metrics import qwk
 from iris.models import MODELS
-from iris.train import run_epoch, train_fold
+from iris.train import run_epoch, seed_everything, train_fold
 
 CENTRES = ["radboud", "karolinska"]
 
@@ -116,6 +116,8 @@ def main():
     norm = centre_stats(df, PATHS.features) if args.norm == "centre" else None
 
     # 1) train one model per (centre, fold), on that centre only
+    if args.seed is None:
+        seed_everything(cfg.seed)                 # the first model's start weights (random before 2026-12-27)
     for centre in CENTRES:
         own = df[df.data_provider == centre]
         for k in folds:
@@ -124,7 +126,8 @@ def main():
             val_ds = BagDataset(own[own.fold == k], PATHS.features, norm=norm)
             print(f"\n=== train on {centre}, fold {k}: {len(train_ds)} train / {len(val_ds)} val slides")
             if args.seed is not None:
-                torch.manual_seed(cfg.seed + k)    # new start weights too (default runs keep their old behaviour)
+                torch.manual_seed(cfg.seed + k)    # own start weights per fold; without --seed, models after the first
+                                                   # carry on from the state the one before left, as in earlier runs
             model = MODELS["abmil"](feat_dim=cfg.feat_dim, hidden_dim=cfg.hidden_dim,
                                     n_classes=cfg.n_classes, dropout=cfg.dropout)
             train_fold(model, train_ds, val_ds, cfg, out, device=args.device)
@@ -150,9 +153,11 @@ def main():
             "diff_ci95": paired_bootstrap(pooled["yt"], pooled["within"], pooled["cross"]),
             "within": boundary_counts(pooled["yt"], pooled["within"]),
             "cross": boundary_counts(pooled["yt"], pooled["cross"])}
-        json.dump(pooled, open(run_dir / f"preds_test_{test_c}.json", "w"))
+        with open(run_dir / f"preds_test_{test_c}.json", "w") as f:
+            json.dump(pooled, f)
 
-    json.dump(results, open(run_dir / "results.json", "w"), indent=1)
+    with open(run_dir / "results.json", "w") as f:
+        json.dump(results, f, indent=1)
     for test_c in CENTRES:
         r = results[f"test_{test_c}"]
         print(f"\ntest on {test_c} ({r['slides']} slides): within {r['qwk_within']:.3f} | "
