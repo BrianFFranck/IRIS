@@ -8,7 +8,8 @@ paper reports every condition over its three seeds, with this script:
     The others are descriptive: with 36 comparisons a few separate by chance (10% each if
     nothing is going on: 5% below, 5% above).
   - where the Radboud GG2 slides go: which grade the missed ones get
-  - cross-centre QWK (experiment C) and PAR (external): ONE run per condition, marked as such
+  - cross-centre QWK and GG2 (experiment C): three seeds, judged with the rules of 2026-12-22 and 2026-12-24
+  - PAR (external): ONE run per condition, marked as such
 Development slides and PAR only; the test set stays locked. Nothing is trained here.
 
 Usage:  python scripts/21_colour_results.py            # writes docs/results/
@@ -35,8 +36,13 @@ RUNS = {                                                        # seeds 42, 1, 2
     "Augmentation": ["trainhibouaug/runs/20261129-0024_abmil", "trainhibouaug_s1/runs/20261212-2148_abmil", "trainhibouaug_s2/runs/20261213-0043_abmil"],
     "Both": ["trainhibouboth/runs/20261206-1715_abmil", "trainhibouboth_s1/runs/20261207-1638_abmil", "trainhibouboth_s2/runs/20261212-2148_abmil"],
 }
-CROSS = {"Original": "crosscentre_hibou/runs/20261122-2220_crosscentre", "Macenko": "crosscentre_stain/runs/20261125-0006_crosscentre",
-         "Augmentation": "crosscentre_aug/runs/20261128-1809_crosscentre_aug", "Both": "crosscentre_both/runs/20261206-0809_crosscentre_aug"}
+CROSS = {                                                       # experiment C, seeds 42, 1, 2
+    "Original": ["crosscentre_hibou/runs/20261122-2220_crosscentre", "crosscentre_hibou_s1/runs/20261222-1816_crosscentre", "crosscentre_hibou_s2/runs/20261222-2028_crosscentre"],
+    "Macenko": ["crosscentre_stain/runs/20261125-0006_crosscentre", "crosscentre_stain_s1/runs/20261222-1816_crosscentre", "crosscentre_stain_s2/runs/20261222-2029_crosscentre"],
+    "Augmentation": ["crosscentre_aug/runs/20261128-1809_crosscentre_aug", "crosscentre_aug_s1/runs/20261224-1148_crosscentre_aug", "crosscentre_aug_s2/runs/20261224-1740_crosscentre_aug"],
+    "Both": ["crosscentre_both/runs/20261206-0809_crosscentre_aug", "crosscentre_both_s1/runs/20261224-1149_crosscentre_aug", "crosscentre_both_s2/runs/20261224-1740_crosscentre_aug"],
+}
+GAIN = 0.05                                                     # rule: mean drops differ by at least this much QWK
 PAR = {"Original": "original", "Macenko": "stain", "Augmentation": "augmented", "Both": "both"}
 CENTRES = ["radboud", "karolinska"]
 NAMES = ["Benign", "GG1", "GG2", "GG3", "GG4", "GG5"]
@@ -136,22 +142,39 @@ def main():
     md += ["", f"Macenko loses GG2 slides in both directions: {lo:+.0f} below GG2 and {hi:+.0f} above it. The model",
            "becomes less exact around GG2; it does not simply grade lower.", ""]
 
-    # one run per condition
-    cross = {}
-    for c in conds:
-        for ct in CENTRES:
-            p = json.load(open(ROOT / "runs_kaggle" / CROSS[c] / f"preds_test_{ct}.json"))
-            cross[c, ct] = (qwk(p["yt"], p["within"]), qwk(p["yt"], p["cross"]))
+    # the other centre's model against the own centre's model, on the same slides
+    cross, cross_gg2 = {}, {}                                   # (condition, test centre) -> seeds x (within, cross)
+    for ct in CENTRES:
+        yt = None
+        for c in conds:
+            ps = [json.load(open(ROOT / "runs_kaggle" / r / f"preds_test_{ct}.json")) for r in CROSS[c]]
+            yt = yt or ps[0]["yt"]
+            assert all(p["yt"] == yt for p in ps)
+            cross[c, ct] = [[qwk(yt, p[k]) for k in ("within", "cross")] for p in ps]
+            cross_gg2[c, ct] = [[sum(a == b == 2 for a, b in zip(yt, p[k])) for k in ("within", "cross")] for p in ps]
+    drop = {k: [x - w for w, x in v] for k, v in cross.items()}
+    gain = {(c, ct): bool(min(drop[c, ct]) > max(drop["Original", ct]) and np.mean(drop[c, ct]) - np.mean(drop["Original", ct]) >= GAIN)
+            for c in conds[1:] for ct in CENTRES}
+    md += ["## Slides from the other centre (experiment C)", "",
+           "Models trained on one centre only. Drop = QWK of the other centre's model minus QWK of the own centre's",
+           "model, on the same slides; three seeds, then the mean. **Real gain** = all three drops smaller than all three",
+           f"original drops and the means at least {GAIN} apart (rules written before the repeats, 2026-12-22 and 2026-12-24).", ""]
+    for ct in CENTRES:
+        md += [f"**Tested on {ct.capitalize()}**", "", "| Condition | QWK, own centre's model | QWK, other centre's model | drop | real gain | "
+               f"GG2 caught of {n[ct, 2]}: own → other |", "|---|---|---|---|---|---|"]
+        for c in conds:
+            (w, x), (gw, gx) = zip(*cross[c, ct]), np.mean(cross_gg2[c, ct], axis=0)
+            verdict = "–" if c == "Original" else "**yes**" if gain[c, ct] else "no"
+            md.append(f"| {c} | {np.mean(w):.3f} | {' / '.join(f'{v:.3f}' for v in x)}<br>{np.mean(x):.3f} | "
+                      f"{' / '.join(f'{v:+.3f}' for v in drop[c, ct])}<br>**{np.mean(drop[c, ct]):+.3f}** | {verdict} | {gw:.0f} → {gx:.0f} |")
+        md.append("")
     par = json.load(open(ROOT / "runs" / "par339" / "both_result.json"))["models"]
-    md += ["## Other centre and external slides (one run per condition)", "",
+    md += ["## External slides (PAR, one run per condition)", "",
            "Seed variation is not measured here, so small differences mean little.", "",
-           "| Condition | Radboud: own → other centre's model | drop | Karolinska: own → other centre's model | drop | PAR vs pathologist 1 / 2 |",
-           "|---|---|---|---|---|---|"]
+           "| Condition | QWK vs pathologist 1 / 2 |", "|---|---|"]
     for c in conds:
-        (rw, rc), (kw, kc) = cross[c, "radboud"], cross[c, "karolinska"]
         pq = par[PAR[c]]["qwk"]
-        md.append(f"| {c} | {rw:.3f} → {rc:.3f} | {rc - rw:+.3f} | {kw:.3f} → {kc:.3f} | {kc - kw:+.3f} | "
-                  f"{pq['pathologist 1']['qwk']:.3f} / {pq['pathologist 2']['qwk']:.3f} |")
+        md.append(f"| {c} | {pq['pathologist 1']['qwk']:.3f} / {pq['pathologist 2']['qwk']:.3f} |")
     md += ["", "## Figures", ""]
 
     # ---- figure 1: QWK stays, GG2 falls
@@ -205,14 +228,18 @@ def main():
     save(fig, out, "fig3_where_gg2_goes")
 
     # ---- figure 4: other centre
-    fig, axes = plt.subplots(1, 2, figsize=(8.6, 2.7), sharey=True, gridspec_kw={"wspace": 0.12})
+    fig, axes = plt.subplots(1, 2, figsize=(8.6, 3.2), sharey=True, gridspec_kw={"wspace": 0.12})
     for ax, ct in zip(axes, CENTRES):
         for i, c in enumerate(conds):
-            w, x = cross[c, ct]
-            ax.plot([x, w], [i, i], color="#bdbdbd", lw=2, zorder=2)
-            ax.scatter(w, i, s=60, facecolor="white", edgecolor=INK, lw=1.6, zorder=3)
-            ax.scatter(x, i, s=60, color=INK, zorder=3)
-            ax.text(x - 0.03 if x > 0.2 else x + 0.03, i - 0.27, f"{x:.2f}", ha="center", size=9)
+            for j, (w, x) in enumerate(cross[c, ct]):               # one line per seed
+                yy = i + 0.2 * (j - 1)
+                ax.plot([x, w], [yy, yy], color="#d0d0d0", lw=1.4, zorder=2)
+                ax.scatter(w, yy, s=30, facecolor="white", edgecolor=INK, lw=1.3, zorder=3)
+                ax.scatter(x, yy, s=30, color=INK, zorder=3)
+            xs = [x for _, x in cross[c, ct]]
+            left = min(xs) > 0.13
+            ax.text(min(xs) - 0.035 if left else max(xs) + 0.035, i, f"{np.mean(xs):.2f}", ha="right" if left else "left", va="center",
+                    size=9, bbox=dict(facecolor="white", edgecolor="none", pad=1), zorder=4)
         ax.set(xlim=(0, 1), title=f"Tested on {ct.capitalize()}", xlabel="QWK")
         ax.title.set(size=10.5)
         ax.set_yticks(range(4), conds)
@@ -227,14 +254,16 @@ def main():
         ("fig1_qwk_vs_gg2", "**Figure 1.** On Radboud, normalisation leaves QWK almost unchanged but catches fewer GG2 slides. Points: training seeds; line and number: mean."),
         ("fig2_change_per_grade", "**Figure 2.** Change in sensitivity from the mean of the original runs, per grade group and centre. Points: seeds; line: mean."),
         ("fig3_where_gg2_goes", "**Figure 3.** The grade given to the 574 Radboud GG2 slides. With normalisation the extra errors go both below and above GG2."),
-        ("fig4_other_centre", "**Figure 4.** QWK on each centre's slides with a model from the same centre and from the other one. One run per condition.")]:
+        ("fig4_other_centre", "**Figure 4.** QWK on each centre's slides with a model from the same centre and from the other one. One line per training seed; number: mean QWK of the other centre's models.")]:
         md += [f"![{name}]({name}.png)", "", cap, ""]
     (out / "colour_conditions.md").write_text("\n".join(md))
     json.dump({"slides": {f"{a} {NAMES[g]}": v for (a, g), v in n.items()},
                "caught": {f"{c}, {a}, {NAMES[g]}": v for (c, a, g), v in caught.items()},
                "qwk": {f"{c}, {a}": v for (c, a), v in q.items()}, "qwk_both_centres": q_all,
                "radboud_gg2_goes_to": {c: v.tolist() for c, v in goes.items()},
-               "cross_centre_within_cross": {f"{c}, {a}": v for (c, a), v in cross.items()}},
+               "cross_centre_within_cross": {f"{c}, {a}": v for (c, a), v in cross.items()},
+               "cross_centre_gg2_within_cross": {f"{c}, {a}": v for (c, a), v in cross_gg2.items()},
+               "cross_centre_real_gain": {f"{c}, {a}": v for (c, a), v in gain.items()}},
               open(out / "colour_conditions.json", "w"), indent=1)
     print("\n".join(md))
 

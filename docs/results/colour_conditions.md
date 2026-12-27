@@ -50,16 +50,40 @@ Mean number of the 574 slides given each grade (three seeds).
 Macenko loses GG2 slides in both directions: +32 below GG2 and +31 above it. The model
 becomes less exact around GG2; it does not simply grade lower.
 
-## Other centre and external slides (one run per condition)
+## Slides from the other centre (experiment C)
+
+Models trained on one centre only. Drop = QWK of the other centre's model minus QWK of the own centre's
+model, on the same slides; three seeds, then the mean. **Real gain** = all three drops smaller than all three
+original drops and the means at least 0.05 apart (rules written before the repeats, 2026-12-22 and 2026-12-24).
+
+**Tested on Radboud**
+
+| Condition | QWK, own centre's model | QWK, other centre's model | drop | real gain | GG2 caught of 574: own → other |
+|---|---|---|---|---|---|
+| Original | 0.848 | 0.614 / 0.654 / 0.650<br>0.639 | -0.235 / -0.188 / -0.203<br>**-0.209** | – | 366 → 134 |
+| Macenko | 0.835 | 0.736 / 0.738 / 0.735<br>0.737 | -0.099 / -0.100 / -0.097<br>**-0.099** | **yes** | 322 → 212 |
+| Augmentation | 0.846 | 0.694 / 0.666 / 0.658<br>0.673 | -0.147 / -0.184 / -0.190<br>**-0.174** | no | 363 → 179 |
+| Both | 0.840 | 0.748 / 0.748 / 0.735<br>0.744 | -0.088 / -0.094 / -0.108<br>**-0.097** | **yes** | 322 → 291 |
+
+**Tested on Karolinska**
+
+| Condition | QWK, own centre's model | QWK, other centre's model | drop | real gain | GG2 caught of 567: own → other |
+|---|---|---|---|---|---|
+| Original | 0.899 | 0.076 / 0.054 / 0.106<br>0.079 | -0.821 / -0.845 / -0.794<br>**-0.820** | – | 249 → 139 |
+| Macenko | 0.904 | 0.629 / 0.592 / 0.666<br>0.629 | -0.275 / -0.311 / -0.238<br>**-0.275** | **yes** | 263 → 139 |
+| Augmentation | 0.899 | 0.247 / 0.139 / 0.203<br>0.196 | -0.654 / -0.761 / -0.694<br>**-0.703** | **yes** | 261 → 224 |
+| Both | 0.903 | 0.635 / 0.633 / 0.680<br>0.650 | -0.267 / -0.270 / -0.222<br>**-0.253** | **yes** | 280 → 150 |
+
+## External slides (PAR, one run per condition)
 
 Seed variation is not measured here, so small differences mean little.
 
-| Condition | Radboud: own → other centre's model | drop | Karolinska: own → other centre's model | drop | PAR vs pathologist 1 / 2 |
-|---|---|---|---|---|---|
-| Original | 0.849 → 0.614 | -0.235 | 0.897 → 0.076 | -0.821 | 0.670 / 0.646 |
-| Macenko | 0.836 → 0.736 | -0.099 | 0.905 → 0.629 | -0.275 | 0.564 / 0.576 |
-| Augmentation | 0.841 → 0.694 | -0.147 | 0.900 → 0.247 | -0.654 | 0.561 / 0.545 |
-| Both | 0.836 → 0.748 | -0.088 | 0.902 → 0.635 | -0.267 | 0.581 / 0.591 |
+| Condition | QWK vs pathologist 1 / 2 |
+|---|---|
+| Original | 0.670 / 0.646 |
+| Macenko | 0.564 / 0.576 |
+| Augmentation | 0.561 / 0.545 |
+| Both | 0.581 / 0.591 |
 
 ## Figures
 
@@ -77,4 +101,4 @@ Seed variation is not measured here, so small differences mean little.
 
 ![fig4_other_centre](fig4_other_centre.png)
 
-**Figure 4.** QWK on each centre's slides with a model from the same centre and from the other one. One run per condition.
+**Figure 4.** QWK on each centre's slides with a model from the same centre and from the other one. One line per training seed; number: mean QWK of the other centre's models.
