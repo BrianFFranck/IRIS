@@ -55,7 +55,8 @@ workers = str(min(4, os.cpu_count() or 2))
 
 t1 = time.time()
 run(sys.executable, f"{CODE}/scripts/27_macenko_audit.py", "--panda-bags", *feat_dirs,
-    "--workers", workers, "--min-slides", "9021", "--out", f"{OUT}/panda_macenko_audit.csv", env=env)
+    "--splits", f"{CODE}/kaggle/splits/splits.csv", "--workers", workers, "--min-slides", "9021",
+    "--out", f"{OUT}/panda_macenko_audit.csv", env=env)
 panda_s = round(time.time() - t1)
 
 t2 = time.time()

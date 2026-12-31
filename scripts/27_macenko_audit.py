@@ -23,10 +23,13 @@ import numpy as np
 import pandas as pd
 import torch
 
-from iris.config import PATHS, ROOT, TileConfig
+from iris.config import PATHS, TileConfig
 from iris.data import stain
 from iris.data.tiling import MicronTiler, open_slide, read_tile
 from iris.data.tissue import ink_mask
+
+# Use this script's own repo root (not iris.config.ROOT, which points to site-packages after non-editable pip install).
+REPO = Path(__file__).resolve().parents[1]
 
 
 def inspect_pixels(px: np.ndarray) -> dict:
@@ -157,7 +160,7 @@ def audit_panda_bags(bag_dirs: list[Path], splits_path: Path, workers: int, out_
 
 
 def audit_par_urls(urls: list[str], out_path: Path | None):
-    spec = importlib.util.spec_from_file_location("external_features", ROOT / "scripts" / "13_external_features.py")
+    spec = importlib.util.spec_from_file_location("external_features", REPO / "scripts" / "13_external_features.py")
     ext = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(ext)
     rows = []
@@ -193,7 +196,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--par-bags", type=Path, help="folder containing PAR macenko/*.pt bags")
     ap.add_argument("--panda-bags", type=Path, nargs="+", help="folders with PANDA 20x .pt bags (coords)")
-    ap.add_argument("--splits", type=Path, default=ROOT / "kaggle" / "splits" / "splits.csv")
+    ap.add_argument("--splits", type=Path, default=REPO / "kaggle" / "splits" / "splits.csv")
     ap.add_argument("--par-urls", nargs="+", help="PAR slide URLs to download, audit and delete")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--min-slides", type=int, default=0, help="abort if fewer than this many PANDA slides are found")
